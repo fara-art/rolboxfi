@@ -34,7 +34,7 @@ local StateEv = remote("RemoteEvent", "State")
 local AnnounceEv = remote("RemoteEvent", "Announce") -- (langKey, args, color)
 local PickerEv = remote("RemoteEvent", "OpenPicker") -- (cellKey)
 local OpenWindowEv = remote("RemoteEvent", "OpenWindow") -- (name)
-local GlobalRareEv = remote("RemoteEvent", "GlobalRare") -- (playerName, itemKey, chance, originUserId?)
+local GlobalRareEv = remote("RemoteEvent", "GlobalRare") -- (playerName, itemKey, chance)
 local CrateEv = remote("RemoteEvent", "CrateResult") -- ({ itemKey })
 local TradeEv = remote("RemoteEvent", "Trade") -- (kind, info)
 local RareChatEv = remote("RemoteEvent", "RareChat") -- (playerName, itemKey, chance, sameServer)
@@ -366,8 +366,9 @@ local function announceIfRare(player: Player, key: string)
 		shareRareFind(player, key)
 	end
 	if chance >= Config.GlobalRareChance then
-		-- Viewers get the event; the finder already gets the authoritative RollFn result.
-		GlobalRareEv:FireAllClients(player.DisplayName, key, chance, player.UserId)
+		-- whole server sees a cinematic + a pillar of light over the lucky player
+		GlobalRareEv:FireAllClients(player.DisplayName, key, chance)
+		World.lightPillar(player, Items.parse(key).color)
 	elseif chance >= Config.AnnounceChance then
 		announceAll("annRolled", { player.DisplayName, { item = key }, Format.number(chance), chance }, Items.parse(key).color)
 	end
@@ -1089,6 +1090,7 @@ end
 function actions.AdminGlobalTest(player, data, itemKey)
 	local key = if Items.parse(itemKey) then itemKey else "infinity|celestial"
 	GlobalRareEv:FireAllClients(player.DisplayName, key, Items.chance(key))
+	World.lightPillar(player, Items.parse(key).color)
 end
 
 function actions.Elevator(player, data, plotIndex, floor)
