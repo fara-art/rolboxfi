@@ -61,4 +61,44 @@ function ClientUi.newPressGate()
 	return gate
 end
 
+function ClientUi.milestoneStatus(required: number, claimed: boolean, rolls: number): string
+	if claimed then
+		return "claimed"
+	end
+	return if rolls >= required then "ready" else "locked"
+end
+
+function ClientUi.milestoneSummary(milestones, claims, rolls: number): (number, number?, number)
+	local ready, previous = 0, 0
+	for i, milestone in milestones do
+		local required = milestone.rolls
+		if rolls < required then
+			return ready, required, math.clamp((rolls - previous) / (required - previous), 0, 1)
+		end
+		if not claims[tostring(i)] then
+			ready += 1
+		end
+		previous = required
+	end
+	return ready, nil, 1
+end
+
+function ClientUi.revealStyle(ultra: boolean, global: boolean, phone: boolean, reduced: boolean)
+	if reduced then
+		return { intro = 0, hold = 3.2, particles = 0, rings = 0 }
+	end
+	local particles = if global then 24 elseif ultra then 16 else 8
+	return {
+		intro = if global then 0.62 elseif ultra then 0.46 else 0.2,
+		hold = if global then 3.9 elseif ultra then 3.2 else 2.4,
+		particles = if phone then math.floor(particles * 0.5) else particles,
+		rings = if global then 3 elseif ultra then 2 else 1,
+	}
+end
+
+function ClientUi.crateGrid(width: number, count: number): (number, number)
+	local columns = math.clamp(math.floor((width + 8) / 88), 1, math.min(5, math.max(1, count)))
+	return columns, math.min(126, math.max(1, math.floor((width - (columns - 1) * 8) / columns)))
+end
+
 return ClientUi

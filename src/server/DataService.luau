@@ -14,6 +14,9 @@ pcall(function()
 end)
 
 local cache: { [Player]: any } = {}
+-- Studio may let a tester play on temporary defaults after a failed read.
+-- Those defaults must never replace a real profile if the service recovers.
+local loadedForWrites: { [Player]: boolean } = {}
 
 local function default()
 	return {
@@ -116,6 +119,7 @@ function DataService.load(player: Player)
 	end
 	data = reconcile(if type(data) == "table" then data else default())
 	cache[player] = data
+	loadedForWrites[player] = ok or nil
 	return data
 end
 
@@ -125,7 +129,7 @@ end
 
 function DataService.save(player: Player)
 	local data = cache[player]
-	if not data or not store then
+	if not data or not store or not loadedForWrites[player] then
 		return
 	end
 	retry(function()
@@ -136,6 +140,7 @@ end
 function DataService.release(player: Player)
 	DataService.save(player)
 	cache[player] = nil
+	loadedForWrites[player] = nil
 end
 
 task.spawn(function()

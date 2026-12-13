@@ -997,7 +997,7 @@ function actions.ClaimMilestone(player, data, number)
 end
 
 function actions.SetSetting(player, data, name, value)
-	if (name == "music" or name == "sfx" or name == "night" or name == "rollAnim") and type(value) == "boolean" then
+	if (name == "music" or name == "sfx" or name == "night" or name == "rollAnim" or name == "reduceMotion") and type(value) == "boolean" then
 		data.settings[name] = value
 	elseif name == "uiMode" and (value == "auto" or value == "pc" or value == "phone") then
 		data.settings.uiMode = value

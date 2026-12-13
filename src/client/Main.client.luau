@@ -265,23 +265,16 @@ end
 local gui = make("ScreenGui", {
 	Name = "SkyHaven",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = player:WaitForChild("PlayerGui"),
 })
 -- HUD pieces that get scaled down / moved on small (phone) screens, see layoutHud at the end
 local hud = {}
 hud.policy = require(Shared.ClientUi)
--- full-screen overlays (reveals, crate opening): on phones draw them on a desktop-sized canvas and shrink it
-local function fitOverlay(frame: GuiObject)
-	local s = hud.overlayScale or 1
-	if s < 1 then
-		frame.Size = UDim2.new(1 / s, 0, 1 / s, 0)
-		make("UIScale", { Scale = s, Parent = frame })
-	end
-	return frame
+function hud.reduceMotion(): boolean
+	return game:GetService("GuiService").ReducedMotionEnabled or (state and state.settings and state.settings.reduceMotion == true) == true
 end
-
 local function panelFrame(props)
 	props.BackgroundColor3 = props.BackgroundColor3 or PANEL
 	props.BackgroundTransparency = props.BackgroundTransparency or 0.04
@@ -470,7 +463,8 @@ do
 	-- a big picture next to each window title (when the icon is uploaded)
 	for _, pair in { { forgeW, "forge" }, { holeW, "blackhole" }, { upgradesW, "upgrades" }, { indexW, "index" }, { rewardsW, "rewards" }, { oddsW, "odds" }, { shopW, "shop" }, { settingsW, "settings" }, { catalogueW, "backpack" }, { tradeW, "trade" } } do
 		local w, key = pair[1], pair[2]
-		if uiIcon(key, { Size = UDim2.new(0, 72, 0, 72), Position = UDim2.new(0, -18, 0, -86), Rotation = -8, ZIndex = 27, Parent = w.frame }) then
+		w.titleIcon = uiIcon(key, { Size = UDim2.new(0, 72, 0, 72), Position = UDim2.new(0, -18, 0, -86), Rotation = -8, ZIndex = 27, Parent = w.frame })
+		if w.titleIcon then
 			w.title.Position = UDim2.new(0, 60, 0, -62)
 			w.title.Size = UDim2.new(1, -136, 0, 50)
 		end
@@ -499,11 +493,11 @@ do
 			end
 		end
 		w.frame.Visible = willShow
-		if willShow and w.group == "side" and not hud.phone then
+		if willShow and w.group == "side" and not hud.phone and not hud.reduceMotion() then
 			local target = w.frame.Position
 			w.frame.Position = target + UDim2.new(0, 520, 0, 0)
 			TweenService:Create(w.frame, TweenInfo.new(0.35, Enum.EasingStyle.Quint), { Position = target }):Play()
-		elseif willShow and not hud.phone then
+		elseif willShow and not hud.phone and not hud.reduceMotion() then
 			local fit = w.fit or 1 -- smaller on phones (see layoutHud)
 			w.scale.Scale = 0.85 * fit
 			TweenService:Create(w.scale, TweenInfo.new(0.28, Enum.EasingStyle.Back), { Scale = fit }):Play()
@@ -933,142 +927,112 @@ do
 	end
 end
 
----------------------------------------------------------------- Roll rewards (cards)
+---------------------------------------------------------------- Roll Rewards: original space Toybox skin, existing server actions
 do
-	local rewardsBody = rewardsW.body
-	rewardsBody.Size = UDim2.new(0.72, 0, 1, -8)
-	rewardsBody.Position = UDim2.new(0.28, 0, 0, 8)
-	rewardsBody.ScrollingDirection = Enum.ScrollingDirection.X
-	rewardsBody.AutomaticCanvasSize = Enum.AutomaticSize.X
-	rewardsBody.ScrollBarThickness = 8
-	local rewardsLayout = rewardsBody:FindFirstChildOfClass("UIListLayout")
-	rewardsLayout.FillDirection = Enum.FillDirection.Horizontal
-	rewardsLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-	rewardsLayout.Padding = UDim.new(0, 10)
-	rewardsW.frame.BackgroundColor3 = Color3.fromRGB(44, 30, 74)
-	rewardsBody.BackgroundColor3 = Color3.fromRGB(58, 40, 96)
-	local NEON = Color3.fromRGB(90, 255, 120)
-	local rewardsSummary = make("Frame", {
-		Size = UDim2.new(0.26, 0, 1, -8), Position = UDim2.new(0, 0, 0, 8), BackgroundColor3 = Color3.fromRGB(30, 70, 50), ZIndex = 21, Parent = rewardsW.frame,
-	}, {
-		corner(14), stroke(NEON, 4),
-		make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(60, 130, 80), Color3.fromRGB(20, 60, 40)), Rotation = 90 }),
-	})
+	local body = rewardsW.body
+	local palette = {
+		panel = Color3.fromRGB(28, 23, 58),
+		ink = Color3.fromRGB(18, 15, 41),
+		violet = Color3.fromRGB(111, 76, 182),
+		mint = Color3.fromRGB(88, 244, 194),
+		lavender = Color3.fromRGB(216, 208, 252),
+	}
+	body.BackgroundColor3 = palette.panel
+	rewardsW.frame.BackgroundColor3 = palette.ink
+	body.ScrollBarImageColor3 = palette.lavender
+	body.ScrollBarThickness = 8
+	body.ScrollingDirection = Enum.ScrollingDirection.Y
+	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body:FindFirstChildOfClass("UIListLayout").Padding = UDim.new(0, 10)
 
-	local function stroked(props)
-		props.TextColor3 = props.TextColor3 or WHITE
-		props.TextStrokeColor3 = INK
-		props.TextStrokeTransparency = 0
-		props.FontFace = props.FontFace or TITLE
-		props.ZIndex = props.ZIndex or 22
-		return text(props)
+	local function label(parent, value, x, y, w, h, color, max, wrap)
+		return text({ Size = UDim2.fromScale(w, h), Position = UDim2.fromScale(x, y), Text = value, FontFace = TITLE,
+			TextColor3 = color, TextStrokeColor3 = palette.ink, TextStrokeTransparency = 0.55,
+			TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = wrap == true, Max = max, ZIndex = parent.ZIndex + 1, Parent = parent })
 	end
 
-	-- icon for a milestone reward: the star itself, or coin / clover
-	local function rewardIcon(milestone, props)
+	local function iconFor(milestone, holder)
+		local props = { Size = UDim2.fromScale(0.9, 0.9), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), ZIndex = 24, Parent = holder }
 		if milestone.item then
 			local star, mutation = Items.parse(milestone.item)
 			if star then
-				return starIcon(star, mutation, props)
+				starIcon(star, mutation, props)
+				return
 			end
 		end
-		local key = if milestone.cash then "coins_small" else "boost_luck"
-		local icon = uiIcon(key, props)
-		if icon then
-			return icon
+		if not uiIcon(if milestone.cash then "coins_small" else "boost_luck", props) then
+			props.Text = if milestone.cash then "$" else "+"
+			props.TextColor3 = if milestone.cash then GOLD else palette.mint
+			props.Max = 36
+			props.FontFace = TITLE
+			text(props)
 		end
-		local color = if milestone.cash then GOLD else MINT
-		local holder = make("Frame", props, { make("UIAspectRatioConstraint", { AspectRatio = 1 }) })
-		holder.BackgroundTransparency = 1
-		make("TextLabel", {
-			Size = UDim2.new(0.8, 0, 0.8, 0), Position = UDim2.new(0.1, 0, 0.1, 0), BackgroundColor3 = color,
-			Text = if milestone.cash then "$" else "+", TextScaled = true, FontFace = TITLE, TextColor3 = WHITE,
-			TextStrokeColor3 = INK, TextStrokeTransparency = 0, ZIndex = holder.ZIndex, Parent = holder,
-		}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }), stroke(INK, 3) })
-		return holder
 	end
 
-	local function rewardName(milestone): string
-		if milestone.item then
-			return Lang.item(lang, milestone.item)
-		end
-		return if milestone.cash then t("cashWord") else t("luckWord")
+	local function card(parent, order, color, accent)
+		return make("Frame", { Size = UDim2.fromScale(1, 0), LayoutOrder = order, BackgroundColor3 = color,
+			ZIndex = 22, Parent = parent }, { corner(14), stroke(accent, 3),
+			make("UIGradient", { Color = ColorSequence.new(WHITE, Color3.fromRGB(154, 146, 207)), Rotation = 90 }) })
 	end
 
-	local function rewardAmount(milestone): string
-		if milestone.item then
-			return "x" .. (milestone.count or 1)
+	-- Resize the existing hitboxes rather than rebuilding the list during a rotation.
+	hud.resizeRewards = function()
+		local fit = rewardsW.fit or 1
+		for _, child in body:GetChildren() do
+			if child:IsA("Frame") and child:GetAttribute("RewardsRow") then
+				child.Size = UDim2.new(1, 0, 0, math.ceil((if child.LayoutOrder == 0 then 100 else 86) / fit))
+				local action = child:FindFirstChild("ClaimMilestone")
+				if action then
+					action.Size = UDim2.new(0.31, 0, 0, math.ceil(48 / fit))
+				end
+			end
 		end
-		return if milestone.cash then "+" .. Format.number(milestone.cash) else "+" .. milestone.luck
 	end
 
 	renderers[rewardsW] = function()
-		clear(rewardsBody)
-		clear(rewardsSummary)
+		clear(body)
 		local rolls = state.rebirthRolls or state.totalRolls
+		local readyCount, target, progress = hud.policy.milestoneSummary(Config.RollMilestones, state.milestones, rolls)
+		local summary = card(body, 0, palette.violet, palette.lavender)
+		summary:SetAttribute("RewardsRow", true)
+		label(summary, t("rollsReq", Format.number(rolls)), 0.05, 0.1, 0.9, 0.27, WHITE, 42, false)
+		local hint = if readyCount > 0 then t("rewardsReady", readyCount)
+			elseif target then t("moreRolls", Format.number(target - rolls)) else t("allDone")
+		label(summary, hint, 0.05, 0.39, 0.9, 0.27, palette.mint, 31, true)
+		local rail = make("Frame", { Size = UDim2.fromScale(0.9, 0.12), Position = UDim2.fromScale(0.05, 0.76),
+			BackgroundColor3 = palette.ink, ZIndex = 23, Parent = summary }, { corner(99) })
+		make("Frame", { Size = UDim2.fromScale(progress, 1), BackgroundColor3 = palette.mint,
+			ZIndex = 24, Parent = rail }, { corner(99) })
 
-		-- left: progress summary
-		stroked({ Size = UDim2.new(1, 0, 0.1, 0), Position = UDim2.new(0, 0, 0.03, 0), Text = t("rewardsDone"), Max = 22, Parent = rewardsSummary })
-		stroked({ Size = UDim2.new(1, 0, 0.24, 0), Position = UDim2.new(0, 0, 0.14, 0), Text = Format.number(rolls), Max = 64, Parent = rewardsSummary })
-		local nextMilestone = nil
-		for _, milestone in Config.RollMilestones do
-			if rolls < milestone.rolls then
-				nextMilestone = milestone
-				break
+		local firstReady = true
+		for i, milestone in Config.RollMilestones do
+			local status = hud.policy.milestoneStatus(milestone.rolls, state.milestones[tostring(i)] == true, rolls)
+			local spotlight = status == "ready" and firstReady
+			if spotlight then
+				firstReady = false
 			end
-		end
-		if nextMilestone then
-			stroked({ Size = UDim2.new(1, 0, 0.08, 0), Position = UDim2.new(0, 0, 0.46, 0), Text = t("nextReward"), Max = 18, Parent = rewardsSummary })
-			local iconBox = make("Frame", { Size = UDim2.new(0.42, 0, 0.32, 0), Position = UDim2.new(0.04, 0, 0.58, 0), BackgroundTransparency = 1, ZIndex = 22, Parent = rewardsSummary })
-			rewardIcon(nextMilestone, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 23, Parent = iconBox })
-			stroked({ Size = UDim2.new(0.5, 0, 0.12, 0), Position = UDim2.new(0.48, 0, 0.6, 0), Text = rewardAmount(nextMilestone), Max = 26, Parent = rewardsSummary })
-			stroked({ Size = UDim2.new(0.5, 0, 0.14, 0), Position = UDim2.new(0.48, 0, 0.74, 0), Text = t("moreRolls", Format.number(nextMilestone.rolls - rolls)), TextWrapped = true, Max = 18, Parent = rewardsSummary })
-		else
-			stroked({ Size = UDim2.new(1, 0, 0.2, 0), Position = UDim2.new(0, 0, 0.55, 0), Text = t("allDone"), TextWrapped = true, Max = 22, Parent = rewardsSummary })
-		end
-
-		-- right: one card per milestone (sized from the screen, not from the animated window)
-		local cardH = math.max(170, math.floor(gui.AbsoluteSize.Y * 0.6 - 48))
-		local cardW = math.floor(cardH * 0.66)
-for i, milestone in Config.RollMilestones do
-			local claimed = state.milestones[tostring(i)] == true
-			local ready = rolls >= milestone.rolls and not claimed
-			local card = make("Frame", {
-				Size = UDim2.new(0, cardW, 0, cardH), LayoutOrder = i, ZIndex = 21, Parent = rewardsBody, BackgroundColor3 = WHITE,
-			}, {
-				corner(14), stroke(if ready then NEON else INK, if ready then 4 else 3),
-				make("UIGradient", {
-					Color = if claimed then ColorSequence.new(Color3.fromRGB(70, 80, 90), Color3.fromRGB(40, 46, 56))
-						else ColorSequence.new(Color3.fromRGB(50, 120, 70), Color3.fromRGB(18, 58, 36)),
-					Rotation = 90,
-				}),
-			})
-			stroked({ Size = UDim2.new(1, 0, 0.09, 0), Position = UDim2.new(0, 0, 0.03, 0), Text = t("rollsWord"), TextColor3 = NEON, Max = 20, Parent = card })
-			stroked({ Size = UDim2.new(1, 0, 0.17, 0), Position = UDim2.new(0, 0, 0.12, 0), Text = Format.number(milestone.rolls), Max = 48, Parent = card })
-			local mutation = nil
-			if milestone.item then
-				local _, parsed = Items.parse(milestone.item)
-				mutation = parsed
-			end
-			stroked({
-				Size = UDim2.new(0.94, 0, 0.08, 0), Position = UDim2.new(0.03, 0, 0.31, 0), Text = rewardName(milestone), Max = 18,
-				TextColor3 = if mutation and mutation.id ~= "normal" then mutation.color elseif milestone.cash then GOLD elseif milestone.luck then MINT else BLUE,
-				Parent = card,
-			})
-			local box = make("Frame", {
-				Size = UDim2.new(0.84, 0, 0.38, 0), Position = UDim2.new(0.08, 0, 0.41, 0), BackgroundColor3 = Color3.fromRGB(14, 40, 26), BackgroundTransparency = 0.2, ZIndex = 22, Parent = card,
-			}, { corner(12), stroke(INK, 2.5) })
-			rewardIcon(milestone, { Size = UDim2.new(0.78, 0, 0.78, 0), Position = UDim2.new(0.11, 0, 0.06, 0), ZIndex = 23, Parent = box })
-			stroked({ Size = UDim2.new(0.9, 0, 0.26, 0), Position = UDim2.new(0.05, 0, 0.72, 0), Text = rewardAmount(milestone), Max = 26, ZIndex = 24, Parent = box })
-			btn(if ready then Color3.fromRGB(80, 220, 90) elseif claimed then Color3.fromRGB(90, 100, 120) else Color3.fromRGB(120, 120, 140), {
-				Size = UDim2.new(0.86, 0, 0.13, 0), Position = UDim2.new(0.07, 0, 0.84, 0), ZIndex = 22, Max = 22,
-				Text = if claimed then t("claimed") elseif ready then t("claim") else t("locked"), Parent = card,
-			}, function()
-				if ready then
+			local tile = card(body, i, Color3.fromRGB(67, 50, 106), if spotlight then palette.mint else palette.ink)
+			tile:SetAttribute("RewardsRow", true)
+			local holder = make("Frame", { Size = UDim2.fromScale(0.18, 0.76), Position = UDim2.fromScale(0.016, 0.12),
+				BackgroundTransparency = 1, ZIndex = 23, Parent = tile })
+			iconFor(milestone, holder)
+			local name = if milestone.item then Lang.item(lang, milestone.item) .. " ×" .. tostring(milestone.count or 1)
+				elseif milestone.cash then t("rewardCash", Format.number(milestone.cash)) else t("rewardLuck", tostring(milestone.luck))
+			label(tile, name, 0.21, 0.08, 0.44, 0.51, WHITE, 35, true)
+			label(tile, t("rollsReq", Format.number(milestone.rolls)), 0.21, 0.61, 0.44, 0.26, palette.lavender, 27, false)
+			if status == "ready" then
+				btn(if spotlight then Color3.fromRGB(31, 125, 102) else Color3.fromRGB(69, 84, 150), {
+					Name = "ClaimMilestone", Size = UDim2.new(0.31, 0, 0, 48), Position = UDim2.fromScale(0.975, 0.5),
+					AnchorPoint = Vector2.new(1, 0.5), ZIndex = 24, Max = 34, Text = t("claim"), Parent = tile,
+				}, function()
 					ActionEv:FireServer("ClaimMilestone", i)
-				end
-			end)
+				end)
+			else
+				label(tile, t(status), 0.67, 0.26, 0.31, 0.49, palette.lavender, 23, true)
+			end
 		end
+		hud.resizeRewards()
 	end
 end
 
@@ -1079,7 +1043,7 @@ corner(8).Parent = setTip
 stroke(Color3.fromRGB(255, 220, 90), 2).Parent = setTip
 local function showSetTip(slot: GuiObject, star)
 	setTip.Text = Lang.star(lang, star) .. "  " .. t("oneIn", Format.number(star.chance))
-	setTip.Position = UDim2.new(0, slot.AbsolutePosition.X + slot.AbsoluteSize.X / 2 - 110, 0, slot.AbsolutePosition.Y - 46)
+	setTip.Position = UDim2.new(0, slot.AbsolutePosition.X - gui.AbsolutePosition.X + slot.AbsoluteSize.X / 2 - 110, 0, slot.AbsolutePosition.Y - gui.AbsolutePosition.Y - 46)
 	setTip.Visible = true
 end
 renderers[bookW] = function()
@@ -1536,7 +1500,23 @@ do
 				end
 			end)
 		end
-		local skyRow = row(body, 4, 60, WHITE)
+		local motionRow = row(body, 4, 65, WHITE)
+		text({ Size = UDim2.fromScale(0.54, 1), Position = UDim2.fromScale(0.04, 0), Text = t("reduceMotion"),
+			TextWrapped = true, FontFace = TITLE, Max = 20, ZIndex = 22, Parent = motionRow })
+		local motionOn = state ~= nil and state.settings ~= nil and state.settings.reduceMotion == true
+		local systemReduced = game:GetService("GuiService").ReducedMotionEnabled
+		btn(if motionOn or systemReduced then MINT else GREY, {
+			Size = UDim2.new(0.38, 0, 0, 48), Position = UDim2.new(0.58, 0, 0.5, -24),
+			Text = if motionOn or systemReduced then t("on") else t("off"), Max = 18, ZIndex = 22, Parent = motionRow,
+		}, function()
+			if state and not systemReduced then
+				state.settings = state.settings or {}
+				state.settings.reduceMotion = not motionOn
+				ActionEv:FireServer("SetSetting", "reduceMotion", not motionOn)
+				renderers[settingsW]()
+			end
+		end)
+		local skyRow = row(body, 5, 60, WHITE)
 		text({ Size = UDim2.new(0.4, 0, 1, 0), Position = UDim2.new(0, 14, 0, 0), Text = t("skyMode"), FontFace = TITLE, TextXAlignment = Enum.TextXAlignment.Left, Max = 22, ZIndex = 22, Parent = skyRow })
 		local isNight = state and state.settings and state.settings.night == true
 		for i, mode in { "day", "night" } do
@@ -1555,7 +1535,7 @@ do
 		end
 
 		-- from which odds the big reveal / announcements show up
-		local alertRow = row(body, 5, 160, WHITE)
+		local alertRow = row(body, 6, 160, WHITE)
 		text({ Size = UDim2.new(1, -20, 0, 30), Position = UDim2.new(0, 14, 0, 6), Text = t("rareAlert"), FontFace = TITLE, TextXAlignment = Enum.TextXAlignment.Left, Max = 20, ZIndex = 22, Parent = alertRow })
 		local options = make("Frame", { Size = UDim2.new(1, -20, 0, 50), Position = UDim2.new(0, 10, 0, 46), BackgroundTransparency = 1, ZIndex = 22, Parent = alertRow })
 		make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), Parent = options })
@@ -1712,208 +1692,104 @@ do
 	end)
 end
 
----------------------------------------------------------------- Server-wide cinematic for 1-in-a-billion finds
+---------------------------------------------------------------- Rare finds: bounded effects, no camera or flashing changes
 local rareThreshold, bigReveal, wantsReveal
 do
 	rareThreshold = function(): number
 		local value = state and state.settings and state.settings.rareAlert
-		if value == 0 then
-			return math.huge -- off
-		end
-		return value or 10000
+		return if value == 0 then math.huge else value or 10000
+	end
+	wantsReveal = function(chance: number): boolean
+		local threshold = rareThreshold()
+		return threshold < math.huge and chance >= threshold
 	end
 
-	local function circle(px: number, color: Color3, z: number, parent: Instance)
-		return make("Frame", {
-			Size = UDim2.new(0, px, 0, px), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = z, Parent = parent,
-		}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }) })
-	end
-
-	local function shakeCamera(duration: number, power: number)
-		task.spawn(function()
-			local character = player.Character
-			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			if not humanoid then
-				return
-			end
-			local stop = os.clock() + duration
-			while os.clock() < stop do
-				local k = (stop - os.clock()) / duration * power
-				humanoid.CameraOffset = Vector3.new((math.random() - 0.5) * k, (math.random() - 0.5) * k, 0)
-				task.wait(0.03)
-			end
-			humanoid.CameraOffset = Vector3.zero
-		end)
-	end
-
-	-- The big reveal: darkness, a falling star, impact, shockwaves, particles, then the star and its odds
+	-- Keep at most one waiting highlight. Actual purchased crate results have a separate FIFO.
 	bigReveal = function(key: string, chance: number, finder: string?, ultra: boolean?)
 		local star, mutation = Items.parse(key)
 		if not star then
 			return
 		end
-		local glow = if mutation.id ~= "normal" then mutation.color else star.color
-		local root = fitOverlay(make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(6, 4, 20), BackgroundTransparency = 1, ZIndex = 200, Parent = gui }))
-		local introTime = 1
-		local meteor: Frame? = nil
-
-		if ultra then
-			-- ULTRA: pitch black for 5 s with a faint heartbeat of light, a strobe, then the star rushes at the screen
-			root.BackgroundColor3 = Color3.new(0, 0, 0)
-			root.BackgroundTransparency = 0
-			introTime = 5 + 12 * 0.08 + 0.7
-			task.spawn(function()
-				local core = circle(4, WHITE, 205, root)
-				core.Position = UDim2.new(0.5, 0, 0.42, 0)
-				for beat = 1, 5 do
-					TweenService:Create(core, TweenInfo.new(0.5, Enum.EasingStyle.Sine), { Size = UDim2.new(0, 8 + beat * 7, 0, 8 + beat * 7), BackgroundTransparency = 0.1 }):Play()
-					task.wait(0.5)
-					TweenService:Create(core, TweenInfo.new(0.5, Enum.EasingStyle.Sine), { Size = UDim2.new(0, 4, 0, 4), BackgroundTransparency = 0.7 }):Play()
-					task.wait(0.5)
-				end
-				core:Destroy()
-				local strobe = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 1, ZIndex = 225, Parent = root })
-				for flick = 1, 12 do
-					strobe.BackgroundColor3 = if flick % 3 == 0 then glow else WHITE
-					strobe.BackgroundTransparency = if flick % 2 == 0 then 1 else 0.05
-					task.wait(0.08)
-				end
-				strobe:Destroy()
-				local giant = make("Frame", { Size = UDim2.new(0, 10, 0, 10), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.42, 0), BackgroundTransparency = 1, ZIndex = 226, Parent = root })
-				starIcon(star, mutation, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 227, Parent = giant })
-				TweenService:Create(giant, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = UDim2.new(0, 3200, 0, 3200), Rotation = 90 }):Play()
-				task.wait(0.7)
-				giant:Destroy()
-			end)
-		else
-			TweenService:Create(root, TweenInfo.new(0.6), { BackgroundTransparency = 0.2 }):Play()
-			-- 1) the falling star with a fiery trail
-			local falling = make("Frame", { Size = UDim2.new(0, 80, 0, 80), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1.1, 0, -0.15, 0), BackgroundTransparency = 1, ZIndex = 205, Parent = root })
-			meteor = falling
-			starIcon(star, mutation, { Size = UDim2.new(1, 0, 1, 0), ZIndex = 206, Parent = falling })
-			TweenService:Create(falling, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0.42, 0), Rotation = 540 }):Play()
-			task.spawn(function()
-				local stop = os.clock() + 1
-				while os.clock() < stop do
-					local dot = circle(math.random(14, 34), if math.random() < 0.5 then glow else Color3.fromRGB(255, 200, 120), 204, root)
-					dot.Position = falling.Position
-					TweenService:Create(dot, TweenInfo.new(0.6), { Size = UDim2.new(0, 2, 0, 2), BackgroundTransparency = 1 }):Play()
-					task.delay(0.65, function()
-						dot:Destroy()
-					end)
-					task.wait(0.025)
-				end
-			end)
+		if hud.revealActive or hud.crateActive then
+			if not hud.pendingReveal or chance >= hud.pendingReveal.chance then
+				hud.pendingReveal = { key = key, chance = chance, finder = finder, ultra = ultra }
+			end
+			return
 		end
+		hud.revealActive = true
+		local style = hud.policy.revealStyle(ultra == true, finder ~= nil, hud.phone == true, hud.reduceMotion())
+		local glow = if mutation.id ~= "normal" then mutation.color else star.color
+		local root = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(9, 8, 29),
+			BackgroundTransparency = 0.19, Text = "", AutoButtonColor = false, ZIndex = 200, Parent = gui })
+		local card = make("Frame", { Size = UDim2.new(0.9, 0, 0.84, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(32, 24, 66), ZIndex = 220, Parent = root },
+			{ corner(22), stroke(glow:Lerp(WHITE, 0.25), 3),
+				make("UISizeConstraint", { MaxSize = Vector2.new(546, 415) }) })
+		local content = make("Frame", { Size = UDim2.new(1, 0, 1, -56), BackgroundTransparency = 1,
+			ClipsDescendants = true, ZIndex = 220, Parent = card })
+		local art = make("Frame", { Size = UDim2.fromScale(0.62, 0.40), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.34), BackgroundTransparency = 1, ZIndex = 223, Parent = content })
+		starIcon(star, mutation, { Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), ZIndex = 224, Parent = art })
+		local function line(y, h, value, color, max)
+			text({ Size = UDim2.new(1, -22, h, 0), Position = UDim2.new(0, 11, y, 0), Text = value, FontFace = TITLE,
+				TextColor3 = color, TextWrapped = true, Max = max, ZIndex = 225, Parent = content })
+		end
+		line(0.025, 0.12, if finder then t("globalFound", finder) else t("rareDiscovery"), WHITE, 21)
+		line(0.54, 0.14, Lang.item(lang, key), glow:Lerp(WHITE, 0.5), 36)
+		line(0.675, 0.10, t("oneIn", Format.number(chance)), GOLD, 26)
+		local closed = false
+		local function dismiss()
+			if closed then
+				return
+			end
+			closed = true
+			root:Destroy()
+			hud.revealActive = false
+			if hud.playNextCrate and hud.playNextCrate() then
+				return
+			end
+			if hud.resumeReveal then
+				hud.resumeReveal()
+			end
+		end
+		btn(Color3.fromRGB(83, 65, 141), { Size = UDim2.fromOffset(132, 48), AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -8), Text = t("close"), Max = 20, ZIndex = 226, Parent = card }, dismiss)
+		root.Activated:Connect(dismiss)
 
-		task.delay(introTime, function()
-			if meteor then
-				meteor:Destroy()
-			end
-			if ultra then
-				root.BackgroundColor3 = Color3.fromRGB(6, 4, 20)
-				TweenService:Create(root, TweenInfo.new(0.8), { BackgroundTransparency = 0.2 }):Play()
-			end
-			-- 2) impact: flash, shockwaves, rays, particle burst, shake, sound
-			playSfx(if Config.Sounds.GlobalRare ~= "" then Config.Sounds.GlobalRare else Config.Sounds.Rebirth, 1)
-			shakeCamera(0.8, 1.6)
-			local camera = workspace.CurrentCamera
-			if camera then
-				TweenService:Create(camera, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { FieldOfView = camera.FieldOfView + 22 }):Play()
-			end
-			local flash = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, ZIndex = 230, Parent = root })
-			TweenService:Create(flash, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
-
-			for i = 1, 3 do
-				local ring = make("Frame", {
-					Size = UDim2.new(0, 20, 0, 20), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.42, 0), BackgroundTransparency = 1, ZIndex = 210, Parent = root,
-				}, { make("UICorner", { CornerRadius = UDim.new(1, 0) }), make("UIStroke", { Color = if i == 2 then WHITE else glow, Thickness = 10 - i * 2 }) })
-				local stroke = ring:FindFirstChildOfClass("UIStroke")
-				task.delay((i - 1) * 0.15, function()
-					TweenService:Create(ring, TweenInfo.new(1, Enum.EasingStyle.Quad), { Size = UDim2.new(0, 1500, 0, 1500) }):Play()
-					TweenService:Create(stroke, TweenInfo.new(1), { Transparency = 1 }):Play()
-				end)
-				task.delay(1.4, function()
-					ring:Destroy()
-				end)
-			end
-
-			local rays = make("Frame", { Size = UDim2.new(0, 1600, 0, 1600), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.42, 0), BackgroundTransparency = 1, ZIndex = 201, Parent = root })
-			for i = 1, 8 do
-				make("Frame", {
-					Size = UDim2.new(0, 60, 1, 0), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Rotation = i * (180 / 8),
-					BackgroundColor3 = if i % 2 == 0 then glow else WHITE, BorderSizePixel = 0, ZIndex = 201, Parent = rays,
-				}, { make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1) }) }) })
-			end
-			TweenService:Create(rays, TweenInfo.new(6, Enum.EasingStyle.Linear), { Rotation = 140 }):Play()
-
-			local burstColors = { glow, WHITE, Color3.fromRGB(255, 210, 110), star.color }
-			for _ = 1, 70 do
-				local dot = circle(math.random(6, 20), burstColors[math.random(1, #burstColors)], 220, root)
-				dot.Position = UDim2.new(0.5, 0, 0.42, 0)
-				local a = math.random() * math.pi * 2
-				local dist = math.random(180, 760)
-				local life = 0.8 + math.random() * 0.9
-				TweenService:Create(dot, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					Position = UDim2.new(0.5, math.cos(a) * dist, 0.42, math.sin(a) * dist), BackgroundTransparency = 1, Size = UDim2.new(0, 3, 0, 3),
-				}):Play()
-				task.delay(life + 0.05, function()
-					dot:Destroy()
-				end)
-			end
-
-			-- 3) the star itself
-			local holder = make("Frame", { Size = UDim2.new(0, 660, 0, 440), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.45, 0), BackgroundTransparency = 1, ZIndex = 240, Parent = root })
-			local scale = make("UIScale", { Scale = 0, Parent = holder })
-			starIcon(star, mutation, { Size = UDim2.new(0, 240, 0, 240), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), ZIndex = 241, Parent = holder })
-			local function line(y: number, h: number, value: string, color: Color3, max: number)
-				text({ Size = UDim2.new(1, 0, 0, h), Position = UDim2.new(0, 0, 0, y), Text = value, FontFace = TITLE, TextColor3 = color, TextStrokeColor3 = INK, TextStrokeTransparency = 0, Max = max, ZIndex = 242, Parent = holder })
-			end
-			local y = 244
-			if finder then
-				line(y, 36, t("globalFound", finder), WHITE, 32)
-				y += 36
-			end
-			line(y, 76, Lang.item(lang, key), glow, 70)
-			line(y + 76, 50, t("oneIn", Format.number(chance)), GOLD, 46)
-			TweenService:Create(scale, TweenInfo.new(0.7, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-
-			-- sparkles hovering around the star while it is shown
-			task.spawn(function()
-				local stop = os.clock() + 3.6
-				while os.clock() < stop and root.Parent do
-					local dot = circle(math.random(5, 12), if math.random() < 0.5 then WHITE else glow, 239, root)
-					local a = math.random() * math.pi * 2
-					local r = math.random(120, 200)
-					dot.Position = UDim2.new(0.5, math.cos(a) * r, 0.33, math.sin(a) * r)
-					TweenService:Create(dot, TweenInfo.new(1.2), { Position = UDim2.new(0.5, math.cos(a) * (r + 60), 0.33, math.sin(a) * (r + 60) - 40), BackgroundTransparency = 1 }):Play()
-					task.delay(1.25, function()
-						dot:Destroy()
-					end)
-					task.wait(0.05)
-				end
-			end)
-
-			task.delay(4.2, function()
-				TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 }):Play()
-				TweenService:Create(root, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
-				for _, ray in rays:GetChildren() do
-					if ray:IsA("Frame") then
-						TweenService:Create(ray, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
-					end
-				end
-				task.wait(1)
-				root:Destroy()
-			end)
-		end)
+		if style.intro > 0 then
+			local size = make("UIScale", { Scale = 0.82, Parent = art })
+			TweenService:Create(size, TweenInfo.new(style.intro, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		end
+		for i = 1, style.rings do
+			local ring = make("Frame", { Size = UDim2.fromOffset(32 + i * 18, 32 + i * 18), AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.34), BackgroundTransparency = 1, ZIndex = 221, Parent = content },
+				{ corner(99), stroke(glow, 2) })
+			local side = 130 + i * 38
+			TweenService:Create(ring, TweenInfo.new(0.52 + i * 0.11, Enum.EasingStyle.Quad), { Size = UDim2.fromOffset(side, side) }):Play()
+			TweenService:Create(ring:FindFirstChildOfClass("UIStroke"), TweenInfo.new(0.55 + i * 0.11), { Transparency = 1 }):Play()
+		end
+		for i = 1, style.particles do
+			local dot = make("Frame", { Size = UDim2.fromOffset(7, 7), Position = UDim2.fromScale(0.5, 0.34),
+				AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = if i % 3 == 0 then WHITE else glow,
+				BorderSizePixel = 0, ZIndex = 222, Parent = content }, { corner(99) })
+			local angle = i * 2.39996323
+			local r = 36 + (i * 19) % 70
+			TweenService:Create(dot, TweenInfo.new(0.68, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, math.cos(angle) * r, 0.34, math.sin(angle) * r),
+				Size = UDim2.fromOffset(2, 2), BackgroundTransparency = 1,
+			}):Play()
+		end
+		playSfx(if Config.Sounds.GlobalRare ~= "" then Config.Sounds.GlobalRare else Config.Sounds.Rebirth, 0.7)
+		task.delay(style.intro + style.hold, dismiss)
 	end
 
-	wantsReveal = function(chance: number): boolean
-		local threshold = rareThreshold()
-		if threshold == math.huge then
-			return false -- reveals switched off
+	function hud.resumeReveal()
+		local pending = hud.pendingReveal
+		hud.pendingReveal = nil
+		if pending and wantsReveal(pending.chance) then
+			bigReveal(pending.key, pending.chance, pending.finder, pending.ultra)
 		end
-		return chance >= threshold -- only what the player picked in the settings
 	end
 
 	GlobalRareEv.OnClientEvent:Connect(function(finder: string, key: string, chance: number)
@@ -2619,11 +2495,13 @@ local function doRoll()
 				best = key
 			end
 		end
-		local reelOn = not (state and state.settings and state.settings.rollAnim == false)
+		local reelOn = not hud.reduceMotion() and not (state and state.settings and state.settings.rollAnim == false)
 		local cooldownNow = if state then Config.EffectiveCooldown(state, workspace:GetServerTimeNow(), state.passes) else 1
 		local reelTime = math.clamp(cooldownNow * 0.9, 0.35, 1.1)
 		if reelOn then
 			playReel(result, reelTime)
+		else
+			showToast(Lang.item(lang, best) .. "  ·  " .. t("oneIn", Format.number(Items.chance(best))), GOLD)
 		end
 		if wantsReveal(Items.chance(best)) and Items.chance(best) < Config.GlobalRareChance then
 			-- rare finds always get their cinematic, even with the reel turned off
@@ -3568,69 +3446,79 @@ do
 	end)
 end
 
----------------------------------------------------------------- Crate opening: every crate on screen, rows of five
+---------------------------------------------------------------- Crate results: one receipt at a time; even fifty results fit a touch-scroll panel
 do
-	local function showCrateResults(got)
-		local overlay = fitOverlay(make("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(8, 6, 24), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 150, Parent = gui }))
-		TweenService:Create(overlay, TweenInfo.new(0.4), { BackgroundTransparency = 0.15 }):Play()
-		-- the crate shakes, then bursts
-		local crateIcon = make("Frame", { Size = UDim2.new(0, 220, 0, 220), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.45, 0), BackgroundTransparency = 1, ZIndex = 151, Parent = overlay })
-		if not uiIcon("crate", { Size = UDim2.new(1, 0, 1, 0), ZIndex = 152, Parent = crateIcon }) then
-			make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(150, 80, 255), ZIndex = 152, Parent = crateIcon }, { corner(30), stroke(INK, 4) })
-		end
-		for k = 1, 8 do
-			TweenService:Create(crateIcon, TweenInfo.new(0.07), { Rotation = if k % 2 == 0 then 10 else -10, Size = UDim2.new(0, 220 + k * 6, 0, 220 + k * 6) }):Play()
-			task.wait(0.08)
-		end
-		playSfx(Config.Sounds.Rebirth, 0.6)
-		local flash = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, ZIndex = 170, Parent = overlay })
-		TweenService:Create(flash, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
-		crateIcon:Destroy()
+	local queue = {}
 
-		local best = got[1]
-		for _, key in got do
-			if Items.chance(key) > Items.chance(best) then
-				best = key
+	local function showCrateResults(got)
+		hud.crateActive = true
+		local overlay = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(8, 6, 24),
+			BackgroundTransparency = 0.14, Text = "", AutoButtonColor = false, Active = true, ZIndex = 150, Parent = gui })
+		local panel = make("Frame", { Size = UDim2.fromScale(0.93, 0.9), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(32, 25, 68), ZIndex = 151, Parent = overlay },
+			{ corner(18), stroke(Color3.fromRGB(143, 111, 240), 3), make("UISizeConstraint", { MaxSize = Vector2.new(840, 620) }) })
+		titleText(panel, t("crateGot"), { Size = UDim2.new(1, -20, 0, 46), Position = UDim2.fromOffset(10, 4),
+			TextColor3 = GOLD, Max = 29, ZIndex = 154 })
+		local scroll = make("ScrollingFrame", { Size = UDim2.new(1, -24, 1, -112), Position = UDim2.fromOffset(12, 52),
+			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+			BackgroundTransparency = 1, ScrollBarImageColor3 = WHITE, ScrollBarThickness = 6, BorderSizePixel = 0, ZIndex = 152, Parent = panel },
+			{ make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }) })
+		local layout = make("UIGridLayout", { CellPadding = UDim2.fromOffset(8, 8),
+			HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+		local function resize()
+			local cols, cell = hud.policy.crateGrid(math.max(1, scroll.AbsoluteSize.X - 12), #got)
+			layout.FillDirectionMaxCells = cols
+			layout.CellSize = UDim2.fromOffset(cell, math.clamp(cell + 16, 86, 132))
+		end
+		scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+		resize()
+
+		local best = 1
+		for i = 2, #got do
+			if Items.chance(got[i]) > Items.chance(got[best]) then
+				best = i
 			end
 		end
-		local perRow = 5
-		local rows = math.ceil(#got / perRow)
-		local cell = math.clamp(math.floor(520 / math.max(rows, 2)), 80, 150)
-		local grid = make("Frame", {
-			Size = UDim2.new(0, perRow * (cell + 10), 0, rows * (cell + 34)), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.46, 0),
-			BackgroundTransparency = 1, ZIndex = 151, Parent = overlay,
-		})
-		make("UIGridLayout", { CellSize = UDim2.new(0, cell, 0, cell + 24), CellPadding = UDim2.new(0, 10, 0, 10), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-		titleText(overlay, t("crateGot"), { Size = UDim2.new(0.6, 0, 0, 50), Position = UDim2.new(0.2, 0, 0.06, 0), TextColor3 = Color3.fromRGB(255, 220, 80), Max = 44, ZIndex = 160 })
 		for i, key in got do
 			local star, mutation = Items.parse(key)
 			if star then
-				local card = make("Frame", { LayoutOrder = i, BackgroundColor3 = Color3.fromRGB(30, 22, 64), ZIndex = 152, Parent = grid }, { corner(12) })
-				if key == best then
-					rgbStroke(card, 4)
-				else
-					stroke(INK, 2.5).Parent = card
-				end
-				local scale = make("UIScale", { Scale = 0, Parent = card })
-				starIcon(star, mutation, { Size = UDim2.new(0, cell - 16, 0, cell - 16), Position = UDim2.new(0, 8, 0, 6), ZIndex = 153, Parent = card })
-				titleText(card, t("oneIn", Format.number(Items.chance(key))), { Size = UDim2.new(1, -6, 0, 22), Position = UDim2.new(0, 3, 1, -26), Max = 16, ZIndex = 154, TextColor3 = if key == best then Color3.fromRGB(255, 220, 80) else WHITE })
-				task.delay(i * 0.08, function()
-					TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-				end)
+				local top = i == best
+				local tile = make("Frame", { LayoutOrder = i, BackgroundColor3 = Color3.fromRGB(60, 44, 107), ZIndex = 153, Parent = scroll },
+					{ corner(10), stroke(if top then GOLD else INK, if top then 3 else 2) })
+				starIcon(star, mutation, { Size = UDim2.fromScale(0.72, 0.53), AnchorPoint = Vector2.new(0.5, 0),
+					Position = UDim2.fromScale(0.5, 0.04), ZIndex = 154, Parent = tile })
+				text({ Size = UDim2.new(1, -8, 0.19, 0), Position = UDim2.new(0, 4, 0.57, 0),
+					Text = Lang.item(lang, key), FontFace = TITLE, TextColor3 = WHITE, Max = 17, ZIndex = 154, Parent = tile })
+				text({ Size = UDim2.new(1, -8, 0.16, 0), Position = UDim2.new(0, 4, 0.78, 0),
+					Text = t("oneIn", Format.number(Items.chance(key))), TextColor3 = if top then GOLD else WHITE, Max = 14, ZIndex = 154, Parent = tile })
 			end
 		end
-		text({ Size = UDim2.new(1, 0, 0, 24), Position = UDim2.new(0, 0, 0.92, 0), Text = t("tapToClose"), TextColor3 = MUTED, Max = 18, ZIndex = 160, Parent = overlay })
-		local closing = false
-		overlay.Activated:Connect(function()
-			if closing then
+		if not hud.reduceMotion() then
+			local scale = make("UIScale", { Scale = 0.94, Parent = panel })
+			TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { Scale = 1 }):Play()
+		end
+		playSfx(Config.Sounds.Rebirth, 0.6)
+		local dismissed = false
+		btn(Color3.fromRGB(87, 67, 151), { Size = UDim2.fromOffset(136, 48), AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, -6), Text = t("close"), Max = 20, ZIndex = 154, Parent = panel }, function()
+			if dismissed then
 				return
 			end
-			closing = true
-			TweenService:Create(overlay, TweenInfo.new(0.3), { BackgroundTransparency = 1 }):Play()
-			task.wait(0.3)
+			dismissed = true
 			overlay:Destroy()
+			hud.crateActive = false
+			if not hud.playNextCrate() then
+				hud.resumeReveal()
+			end
 		end)
-		local _ = best
+	end
+
+	function hud.playNextCrate(): boolean
+		if hud.crateActive or hud.revealActive or #queue == 0 then
+			return false
+		end
+		showCrateResults(table.remove(queue, 1))
+		return true
 	end
 
 	CrateEv.OnClientEvent:Connect(function(got)
@@ -3638,21 +3526,9 @@ do
 			return
 		end
 		lastCrate = got
-		local best = got[1]
-		for _, key in got do
-			if Items.chance(key) > Items.chance(best) then
-				best = key
-			end
-		end
 		shopW.frame.Visible = false
-		if wantsReveal(Items.chance(best)) then
-			bigReveal(best, Items.chance(best), nil, Items.chance(best) >= Config.UltraRevealChance)
-			task.delay(if Items.chance(best) >= Config.UltraRevealChance then 12 else 6, function()
-				showCrateResults(got)
-			end)
-		else
-			task.spawn(showCrateResults, got)
-		end
+		table.insert(queue, got)
+		hud.playNextCrate()
 	end)
 
 	OpenWindowEv.OnClientEvent:Connect(function(name: string, info)
@@ -4331,7 +4207,7 @@ do
 		if not camera then
 			return
 		end
-		local vp = camera.ViewportSize
+		local vp = if gui.AbsoluteSize.X > 0 and gui.AbsoluteSize.Y > 0 then gui.AbsoluteSize else camera.ViewportSize
 		local s = math.clamp(math.min(vp.Y / 760, vp.X / 1400), 0.45, 1)
 		local phone = s < 0.8 and UserInputService.TouchEnabled
 		local mode = state and state.settings and state.settings.uiMode
@@ -4346,7 +4222,7 @@ do
 		local closeSide = hud.policy.tapSide(58, ws)
 		for _, w in windows do
 			if not w.base then
-				w.base = { Size = w.frame.Size, Position = w.frame.Position, AnchorPoint = w.frame.AnchorPoint }
+				w.base = { Size = w.frame.Size, Position = w.frame.Position, AnchorPoint = w.frame.AnchorPoint, titleSize = w.title.Size, titlePosition = w.title.Position }
 			end
 			if phone then
 				local sz = w.base.Size
@@ -4359,7 +4235,11 @@ do
 				w.close.Size = UDim2.fromOffset(closeSide, closeSide)
 				w.close.AnchorPoint = Vector2.new(1, 1)
 				w.close.Position = UDim2.new(1, 0, 0, -4)
+				w.title.Position = UDim2.new(0, 4, 0, -62)
 				w.title.Size = UDim2.new(1, -closeSide - 14, 0, 50)
+				if w.titleIcon then
+					w.titleIcon.Visible = false
+				end
 			else
 				w.fit = 1
 				w.frame.AnchorPoint = w.base.AnchorPoint
@@ -4368,7 +4248,11 @@ do
 				w.close.Size = UDim2.fromOffset(58, 58)
 				w.close.AnchorPoint = Vector2.zero
 				w.close.Position = UDim2.new(1, -36, 0, -50)
-				w.title.Size = UDim2.new(1, -80, 0, 50)
+				w.title.Position = w.base.titlePosition
+				w.title.Size = w.base.titleSize
+				if w.titleIcon then
+					w.titleIcon.Visible = true
+				end
 			end
 			w.scale.Scale = w.fit
 		end
@@ -4407,8 +4291,8 @@ do
 		-- phones: the run button sits LEFT of the jump button (not under it)
 		pcall(ContextActionService.SetPosition, ContextActionService, "Sprint", if phone then UDim2.new(1, -230, 1, -95) else UDim2.new(1, -170, 1, -170))
 		hud.phone = phone
-		hud.overlayScale = if phone then ws else 1
 		hideBehindWindows()
+		hud.resizeRewards()
 	end
 	for _, w in windows do
 		w.frame:GetPropertyChangedSignal("Visible"):Connect(hideBehindWindows)
@@ -4426,6 +4310,7 @@ do
 		end
 		layoutHud()
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutHud)
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
 	watchCamera()
 end
