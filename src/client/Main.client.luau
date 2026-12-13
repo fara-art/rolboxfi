@@ -271,6 +271,7 @@ local gui = make("ScreenGui", {
 })
 -- HUD pieces that get scaled down / moved on small (phone) screens, see layoutHud at the end
 local hud = {}
+hud.policy = require(Shared.ClientUi)
 -- full-screen overlays (reveals, crate opening): on phones draw them on a desktop-sized canvas and shrink it
 local function fitOverlay(frame: GuiObject)
 	local s = hud.overlayScale or 1
@@ -424,14 +425,14 @@ do
 			TextStrokeColor3 = INK, TextStrokeTransparency = 0, Max = 44, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 26, Parent = frame,
 		}), titleKey)
 		make("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = titleLabel })
-		btn(RED, { Size = UDim2.new(0, 58, 0, 58), Position = UDim2.new(1, -36, 0, -50), Text = "X", Max = 34, ZIndex = 27, Parent = frame }, function()
+		local close = btn(RED, { Size = UDim2.fromOffset(58, 58), Position = UDim2.new(1, -36, 0, -50), Text = "X", Max = 34, ZIndex = 27, Parent = frame }, function()
 			frame.Visible = false
 		end)
 		local body = make("ScrollingFrame", {
 			Size = UDim2.new(1, 0, 1, -8), Position = UDim2.new(0, 0, 0, 8), BackgroundColor3 = Color3.fromRGB(214, 222, 238), BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 21,
 			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 6, ScrollBarImageColor3 = INK, Parent = frame,
 		}, { make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }), make("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingLeft = UDim.new(0, 8), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }), corner(10), stroke(INK, 2) })
-		local w = { frame = frame, body = body, group = group, title = titleLabel, scale = make("UIScale", { Parent = frame }) }
+		local w = { frame = frame, body = body, group = group, title = titleLabel, close = close, scale = make("UIScale", { Parent = frame }) }
 		table.insert(windows, w)
 		return w
 	end
@@ -498,11 +499,11 @@ do
 			end
 		end
 		w.frame.Visible = willShow
-		if willShow and w.group == "side" then
+		if willShow and w.group == "side" and not hud.phone then
 			local target = w.frame.Position
 			w.frame.Position = target + UDim2.new(0, 520, 0, 0)
 			TweenService:Create(w.frame, TweenInfo.new(0.35, Enum.EasingStyle.Quint), { Position = target }):Play()
-		elseif willShow then
+		elseif willShow and not hud.phone then
 			local fit = w.fit or 1 -- smaller on phones (see layoutHud)
 			w.scale.Scale = 0.85 * fit
 			TweenService:Create(w.scale, TweenInfo.new(0.28, Enum.EasingStyle.Back), { Scale = fit }):Play()
@@ -520,7 +521,7 @@ end
 local tutorialCard, tutorialTitle, tutorialText, tutorialStep, tutorialClosed, TUTORIAL_STEPS
 local tutorialNext
 do
-	tutorialCard = panelFrame({ Size = UDim2.new(0, 330, 0, 150), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 104, 0.42, 0), Visible = false, ZIndex = 40, Parent = gui })
+	tutorialCard = panelFrame({ Size = UDim2.fromOffset(350, 168), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 104, 0.42, 0), Visible = false, ZIndex = 40, Parent = gui })
 	tutorialTitle = text({ Size = UDim2.new(1, -40, 0, 24), Text = "", FontFace = TITLE, TextColor3 = BLUE, TextXAlignment = Enum.TextXAlignment.Left, Max = 18, ZIndex = 41, Parent = tutorialCard })
 	tutorialText = text({ Size = UDim2.new(1, 0, 0, 62), Position = UDim2.new(0, 0, 0, 28), Text = "", FontFace = BODY, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Max = 17, ZIndex = 41, Parent = tutorialCard })
 	-- button, created below
@@ -532,8 +533,8 @@ do
 		tutorialCard.Visible = false
 		ActionEv:FireServer("TutorialDone")
 	end
-	btn(RED, { Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -30, 0, -4), Text = "X", Max = 16, ZIndex = 42, Parent = tutorialCard }, finishTutorial)
-	tutorialNext = btn(MINT, { Size = UDim2.new(0, 130, 0, 36), Position = UDim2.new(1, -130, 1, -36), Text = "", Max = 16, ZIndex = 42, Parent = tutorialCard }, function()
+	hud.tutorialClose = btn(RED, { Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, -4), Text = "X", Max = 18, ZIndex = 42, Parent = tutorialCard }, finishTutorial)
+	tutorialNext = btn(MINT, { Size = UDim2.fromOffset(130, 36), AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Text = "", Max = 16, ZIndex = 42, Parent = tutorialCard }, function()
 		if tutorialStep >= TUTORIAL_STEPS then
 			finishTutorial()
 		else
@@ -2396,26 +2397,41 @@ end
 -- windows are redrawn only when the data they show changed (not for every cash tick), and never while a
 -- finger / mouse button is held down: rebuilding a button between press and release swallowed the click
 local windowSig: { [any]: string } = {}
-local pointerDown = false
-local pendingRender = false
-UserInputService.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		pointerDown = true
-	end
-end)
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		pointerDown = false
-		if pendingRender then
-			pendingRender = false
-			task.delay(0.05, function()
-				if render then
-					render()
-				end
-			end)
+hud.pressGate = hud.policy.newPressGate()
+do
+	local function keyFor(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			return Enum.UserInputType.MouseButton1
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			return input
 		end
+		return nil
 	end
-end)
+	local function scheduleRedraw()
+		task.delay(0.05, function()
+			if render and not hud.pressGate:isHeld() then
+				render()
+			end
+		end)
+	end
+	UserInputService.InputBegan:Connect(function(input)
+		local key = keyFor(input)
+		if key then
+			hud.pressGate:begin(key)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local key = keyFor(input)
+		if key and hud.pressGate:release(key) and hud.pendingRender then
+			scheduleRedraw()
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		if hud.pressGate:clear() and hud.pendingRender then
+			scheduleRedraw()
+		end
+	end)
+end
 local function stateSignature(): string
 	if not state then
 		return ""
@@ -2468,10 +2484,11 @@ render = function(force: boolean?)
 	end
 	indexBadge.Visible = rowReady
 
-	if pointerDown and not force then
-		pendingRender = true -- redraw the windows once the click is finished
+	if hud.pressGate:isHeld() and not force then
+		hud.pendingRender = true -- redraw the windows once the click is finished
 		return
 	end
+	hud.pendingRender = false
 	local sig = stateSignature()
 	for _, w in windows do
 		if w.frame.Visible and renderers[w] and (force or windowSig[w] ~= sig) then
@@ -2635,7 +2652,16 @@ local function bigAction(x: number, size: number, iconKey: string, fallbackColor
 	if not icon then
 		make("Frame", { Size = UDim2.new(0, size * 0.8, 0, size * 0.8), Position = UDim2.new(0.1, 0, 0.1, 0), BackgroundColor3 = fallbackColor, ZIndex = 6, Parent = holder }, { corner(18), stroke(INK, 4) })
 	end
-	local label = text({ Size = UDim2.new(1, 40, 0, 40), Position = UDim2.new(0, -20, 1, -40), Text = "", FontFace = TITLE, TextColor3 = WHITE, Max = 34, ZIndex = 7, Parent = holder })
+	if iconKey == "roll" then
+		-- LihFolk's single focal action: a tactile slab beneath the game's own dice artwork.
+		make("Frame", { Size = UDim2.new(1, 0, 0, 47), Position = UDim2.new(0, 0, 1, -47), Active = false,
+			BackgroundColor3 = Color3.fromRGB(28, 102, 91), ZIndex = 5, Parent = holder }, { corner(15), stroke(INK, 3) })
+		make("Frame", { Size = UDim2.new(1, -6, 0, 38), Position = UDim2.new(0, 3, 1, -45), Active = false,
+			BackgroundColor3 = MINT, ZIndex = 6, Parent = holder }, { corner(12), make("UIGradient", {
+			Color = ColorSequence.new(Color3.fromRGB(215, 255, 241), Color3.fromRGB(147, 220, 202)), Rotation = 90,
+		}) })
+	end
+	local label = text({ Size = UDim2.new(1, 40, 0, 40), Position = UDim2.new(0, -20, 1, if iconKey == "roll" then -46 else -40), Text = "", FontFace = TITLE, TextColor3 = WHITE, Max = 34, ZIndex = 7, Parent = holder })
 	make("UIStroke", { Color = INK, Thickness = 3.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = label })
 	local scale = make("UIScale", { Parent = holder })
 	holder.MouseEnter:Connect(function()
@@ -2865,19 +2891,14 @@ do
 			setGuide(nil)
 			return
 		end
-		-- automatic steps advance by themselves
-		if tutorialStep == 1 and state.totalRolls >= 3 then
-			tutorialStep = 2
-		end
-		if tutorialStep == 2 and state.hasPlot then
-			tutorialStep = 3
-		end
-		if tutorialStep == 3 and next(state.grid) ~= nil then
-			tutorialStep = 4
-		end
-		tutorialCard.Visible = not buildMode -- the build panel takes the left side
+		tutorialStep = hud.policy.tutorialStep(tutorialStep, state.totalRolls, state.hasPlot == true, next(state.grid) ~= nil)
+		tutorialCard.Visible = hud.policy.showTutorial(true, buildMode, hud.windowOpen == true)
 		tutorialTitle.Text = t("tutTitle", tutorialStep, TUTORIAL_STEPS)
-		tutorialText.Text = t("tut" .. tutorialStep)
+		if tutorialStep == 4 then
+			tutorialText.Text = t("tut4", Format.number(state.income))
+		else
+			tutorialText.Text = t("tut" .. tutorialStep)
+		end
 		tutorialNext.Visible = tutorialStep >= 4
 		tutorialNext.Text = if tutorialStep >= TUTORIAL_STEPS then t("tutDone") else t("tutNext")
 		-- guide beam
@@ -2902,7 +2923,7 @@ do
 			local first = pedestals and pedestals:FindFirstChildWhichIsA("Model")
 			target = first and first.PrimaryPart
 		end
-		setGuide(target)
+		setGuide(if tutorialCard.Visible then target else nil)
 	end
 
 	renderers[elevatorW] = function()
@@ -4287,6 +4308,24 @@ do
 		end
 		return scales[frame]
 	end
+	local function hideBehindWindows()
+		hud.windowOpen = false
+		for _, w in windows do
+			if w.frame.Visible then
+				hud.windowOpen = true
+				break
+			end
+		end
+		local hide = hud.policy.hideHud(hud.phone == true, hud.windowOpen)
+		for _, frame in { hud.header, hud.corner, luckyBar, hud.left, hud.right, settingsButton, telescope } do
+			if frame then
+				frame.Visible = not hide
+			end
+		end
+		if hud.windowOpen then
+			tutorialCard.Visible = false
+		end
+	end
 	local function layoutHud()
 		local camera = workspace.CurrentCamera
 		if not camera then
@@ -4304,6 +4343,7 @@ do
 		-- windows: on phones they get a bigger share of the screen, and everything inside is drawn on a
 		-- desktop-sized canvas that a UIScale shrinks (so nothing inside overflows or gets cut off)
 		local ws = math.clamp(s * 1.12, 0.5, 1)
+		local closeSide = hud.policy.tapSide(58, ws)
 		for _, w in windows do
 			if not w.base then
 				w.base = { Size = w.frame.Size, Position = w.frame.Position, AnchorPoint = w.frame.AnchorPoint }
@@ -4311,16 +4351,24 @@ do
 			if phone then
 				local sz = w.base.Size
 				local width = math.clamp(sz.X.Scale * 1.5, 0.56, 0.84)
-				local height = math.clamp(sz.Y.Scale * 1.3, 0.62, 0.78)
+				local height, centerY = hud.policy.phoneWindow(math.max(1, vp.Y), math.clamp(sz.Y.Scale * 1.3, 0.62, 0.78), closeSide * ws)
 				w.fit = ws
 				w.frame.AnchorPoint = Vector2.new(0.5, 0.5)
-				w.frame.Position = UDim2.new(0.5, 0, 0.56, 0)
+				w.frame.Position = UDim2.fromScale(0.5, centerY)
 				w.frame.Size = UDim2.new(width / ws, 0, height / ws, 0)
+				w.close.Size = UDim2.fromOffset(closeSide, closeSide)
+				w.close.AnchorPoint = Vector2.new(1, 1)
+				w.close.Position = UDim2.new(1, 0, 0, -4)
+				w.title.Size = UDim2.new(1, -closeSide - 14, 0, 50)
 			else
 				w.fit = 1
 				w.frame.AnchorPoint = w.base.AnchorPoint
 				w.frame.Position = w.base.Position
 				w.frame.Size = w.base.Size
+				w.close.Size = UDim2.fromOffset(58, 58)
+				w.close.AnchorPoint = Vector2.zero
+				w.close.Position = UDim2.new(1, -36, 0, -50)
+				w.title.Size = UDim2.new(1, -80, 0, 50)
 			end
 			w.scale.Scale = w.fit
 		end
@@ -4332,7 +4380,15 @@ do
 		end
 		luckyBar.Position = UDim2.new(0.5, 0, 0, 8 + 64 * s)
 		reelHolder.Position = UDim2.new(0.5, 0, 0, 8 + 100 * s)
-		tutorialCard.Position = UDim2.new(0, 16 + 88 * s, 0.42, 0)
+		local helpScale = if phone then math.max(s, 0.75) else s
+		scaleOf(tutorialCard).Scale = helpScale
+		tutorialCard.AnchorPoint = Vector2.new(if phone then 0.5 else 0, 0.5)
+		tutorialCard.Position = if phone then UDim2.fromScale(0.5, 0.43) else UDim2.new(0, 16 + 88 * s, 0.42, 0)
+		local dismissSize = if phone then hud.policy.tapSide(30, helpScale) else 30
+		hud.tutorialClose.Size = UDim2.fromOffset(dismissSize, dismissSize)
+		tutorialTitle.Size = UDim2.new(1, -dismissSize - 8, 0, 24)
+		tutorialText.Size = UDim2.new(1, if phone then -dismissSize - 8 else 0, 0, 62)
+		tutorialNext.Size = UDim2.fromOffset(130, if phone then hud.policy.tapSide(36, helpScale) else 36)
 		settingsButton.Position = UDim2.new(0, 16, 0, if phone then 60 else 64)
 		adminButton.Position = UDim2.new(0, 16 + 52 * s, 0, if phone then 60 else 64)
 		if hud.left then
@@ -4352,33 +4408,21 @@ do
 		pcall(ContextActionService.SetPosition, ContextActionService, "Sprint", if phone then UDim2.new(1, -230, 1, -95) else UDim2.new(1, -170, 1, -170))
 		hud.phone = phone
 		hud.overlayScale = if phone then ws else 1
-	end
-	-- phones: while a window is open, hide the top bar / side buttons so the window has room
-	local function windowOpen(): boolean
-		for _, w in windows do
-			if w.frame.Visible then
-				return true
-			end
-		end
-		return false
-	end
-	local function hideBehindWindows()
-		local hide = hud.phone == true and windowOpen()
-		for _, frame in { hud.header, hud.corner, luckyBar, hud.left, hud.right, settingsButton } do
-			if frame then
-				frame.Visible = not hide
-			end
-		end
+		hideBehindWindows()
 	end
 	for _, w in windows do
 		w.frame:GetPropertyChangedSignal("Visible"):Connect(hideBehindWindows)
 	end
 	hud.relayout = layoutHud
-	task.defer(layoutHud)
+	local viewportConnection: RBXScriptConnection? = nil
 	local function watchCamera()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
 		local camera = workspace.CurrentCamera
 		if camera then
-			camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutHud)
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutHud)
 		end
 		layoutHud()
 	end
