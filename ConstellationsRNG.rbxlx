@@ -252,6 +252,24 @@ function ClientUi.starfallPosition(progress: number): (number, number, number)
 	return x, y, 0.055 + 0.945 * t^3
 end
 
+-- Use on-screen width, not design units, so a scaled phone still gets a single column.
+function ClientUi.upgradeColumns(width: number): number
+	return if width >= 480 then 2 else 1
+end
+
+function ClientUi.upgradeAvailability(balance: number, cost: number, maxed: boolean): (string, number)
+	if maxed then
+		return "max", 1
+	end
+	return if balance >= cost then "ready" else "locked", math.clamp(balance / math.max(1, cost), 0, 1)
+end
+
+function ClientUi.upgradeAsset(value): string?
+	local str = tostring(value or "")
+	local id = str:match("^rbxassetid://(%d+)$") or str:match("^(%d+)$")
+	return if id and tonumber(id) > 0 then "rbxassetid://" .. id else nil
+end
+
 function ClientUi.crateGrid(width: number, count: number): (number, number)
 	local columns = math.clamp(math.floor((width + 8) / 88), 1, math.min(5, math.max(1, count)))
 	return columns, math.min(126, math.max(1, math.floor((width - (columns - 1) * 8) / columns)))
@@ -742,6 +760,12 @@ Config.UiIcons = {
 	pass_cash2x = "125093220405508", -- pass_cash2x.png
 	pass_luckyhunter = "98097466780495", -- pass_luckyhunter.png
 }
+-- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the built-in badges.
+-- Names are identical to the separate PNG filenames.
+Config.UpgradeIconAssets = {
+	luck = "", bolt = "", dice2 = "", build = "",
+	income = "", rebirth = "", upgrades = "", pets = "", coins = "",
+}
 Config.UiIconFallback = {
 	pets = "luck", expedition = "rolls", union = "rewards", fusion = "forge", coins_small = "coins", coins_big = "coins", boost_luck = "luck", boost_speed = "bolt",
 	pass_extraroll = "dice2", pass_fastrolls = "bolt", pass_vip = "crown", pass_luck2x = "luck", pass_cash2x = "coins", pass_luckyhunter = "target",
@@ -959,7 +983,7 @@ local Lang = {}
 Lang.Strings = {
 	en = {
 		cash = "CASH", perSec = "PER SEC", luck = "LUCK", rolls = "ROLLS", rebirths = "REBIRTHS",
-		language = "Language", uiMode = "Interface", uiMode_auto = "Auto", uiMode_pc = "PC", uiMode_phone = "Phone", upTabCash = "UPGRADES", upTabRebirth = "REBIRTH", rebirthTokens = "Rebirth tokens: %d", tokensCost = "%d TOKENS",
+		language = "Language", uiMode = "Interface", uiMode_auto = "Auto", uiMode_pc = "PC", uiMode_phone = "Phone", upTabCash = "UPGRADES", upCashMode = "CASH UPGRADES", upBalance = "Balance: $%s", upLevel = "Level %d", upReady = "AVAILABLE", upLocked = "NOT ENOUGH", upSeconds = "s", upTabRebirth = "REBIRTH", rebirthTokens = "Rebirth tokens: %d", tokensCost = "%d TOKENS",
 		rup_luck = "Luck", rup_cash = "Income", rup_speed = "Roll speed", rup_multi = "Extra star",
 		petsFull = "Pet slots are full (%d)", petEquip = "EQUIP", petUnequip = "UNEQUIP", petInfo = "+%d%% luck   +%d%% speed", toastSeasonalNoUpgrade = "Seasonal stars can't get mutations", toastBoughtLevels = "Bought %d levels!", offlineEarned = "While you were away (%s) your museum earned +%s", upMaxBtn = "MAX", petsTitle = "PETS %d/%d   +%d%% luck   +%d%% speed",
 		petsHint = "Pick a star below and press EQUIP: it will orbit you and add luck", rup_pets = "Pet slots",
@@ -1061,7 +1085,7 @@ Lang.Strings = {
 	},
 	ru = {
 		cash = "ДЕНЬГИ", perSec = "В СЕКУНДУ", luck = "УДАЧА", rolls = "КРУТКИ", rebirths = "ПЕРЕРОЖД.",
-		language = "Язык", uiMode = "Интерфейс", uiMode_auto = "Авто", uiMode_pc = "ПК", uiMode_phone = "Телефон", upTabCash = "УЛУЧШЕНИЯ", upTabRebirth = "ПЕРЕРОЖДЕНИЕ", rebirthTokens = "Токены перерождения: %d", tokensCost = "%d ТОКЕН(ОВ)",
+		language = "Язык", uiMode = "Интерфейс", uiMode_auto = "Авто", uiMode_pc = "ПК", uiMode_phone = "Телефон", upTabCash = "УЛУЧШЕНИЯ", upCashMode = "ЗА МОНЕТЫ", upBalance = "Баланс: $%s", upLevel = "Уровень %d", upReady = "ДОСТУПНО", upLocked = "НЕ ХВАТАЕТ", upSeconds = " с", upTabRebirth = "ПЕРЕРОЖДЕНИЕ", rebirthTokens = "Токены перерождения: %d", tokensCost = "%d ТОКЕН(ОВ)",
 		rup_luck = "Удача", rup_cash = "Доход", rup_speed = "Скорость ролла", rup_multi = "Доп. звезда",
 		petsFull = "Все слоты питомцев заняты (%d)", petEquip = "НАДЕТЬ", petUnequip = "СНЯТЬ", petInfo = "+%d%% удачи   +%d%% скорости", toastSeasonalNoUpgrade = "Сезонным звёздам мутации нельзя", toastBoughtLevels = "Куплено уровней: %d!", offlineEarned = "Пока тебя не было (%s), музей заработал +%s", upMaxBtn = "МАКС", petsTitle = "ПИТОМЦЫ %d/%d   +%d%% удачи   +%d%% скорости",
 		petsHint = "Выбери звезду ниже и нажми «НАДЕТЬ»: она будет летать вокруг тебя и давать удачу", rup_pets = "Слоты питомцев",
@@ -6283,6 +6307,13 @@ do
 	}
 
 	function hud.statBadge(key, props)
+		local asset = hud.policy.upgradeAsset(Config.UpgradeIconAssets[key])
+		if asset then
+			props.Image = asset
+			props.ScaleType = Enum.ScaleType.Fit
+			props.BackgroundTransparency = 1
+			return make("ImageLabel", props, { make("UIAspectRatioConstraint", { AspectRatio = 1 }) })
+		end
 		local colors = palette[key]
 		if not colors then
 			return uiIcon(key, props)
@@ -6514,7 +6545,7 @@ do
 
 	catalogueW = window("catalogue", "side", { Size = UDim2.new(0.25, 0, 0.66, 0), Position = UDim2.new(1, -104, 0.16, 0), AnchorPoint = Vector2.new(1, 0) })
 	skyW = window("mySky", "center", centerProps())
-	upgradesW = window("upgrades", "center", centerProps())
+	upgradesW = window("upgrades", "center", { Size = UDim2.new(0.63, 0, 0.76, 0), Position = UDim2.new(0.185, 0, 0.12, 0) })
 	indexW = window("indexTitle", "center", centerProps())
 	bookW = window("bookTitle", "center", centerProps())
 	oddsW = window("oddsTitle", "center", centerProps())
@@ -6834,114 +6865,228 @@ renderers[pickerW] = function()
 	end
 end
 
----------------------------------------------------------------- Upgrades
+---------------------------------------------------------------- Upgrades: a sticky, two-tab workshop panel
 do
 	local upgradesTab = "cash"
-	local function cashUpgrades(body)
-		local grid = make("Frame", { Size = UDim2.new(1, 0, 0, 2 * 236 + 10), LayoutOrder = 2, BackgroundTransparency = 1, ZIndex = 21, Parent = body })
-		make("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 236), CellPadding = UDim2.new(0, 10, 0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-		local function upgrade(order: number, nameKey: string, iconKey: string, desc: string, maxed: boolean, cost: number, action: string, top: Color3, bottom: Color3)
-			local card = make("Frame", { LayoutOrder = order, BackgroundColor3 = WHITE, ZIndex = 22, Parent = grid }, {
-				corner(14), stroke(INK, 3.5),
-				make("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }),
-			})
-			-- soft shine on the upper half
-			make("Frame", { Size = UDim2.new(1, -12, 0.35, 0), Position = UDim2.new(0, 6, 0, 6), BackgroundColor3 = WHITE, BackgroundTransparency = 0.82, ZIndex = 22, Parent = card }, { corner(10) })
-			hud.statBadge(iconKey, { Size = UDim2.fromOffset(70, 70), Position = UDim2.new(0.5, -35, 0, 13), ZIndex = 24, Parent = card })
-			local title = text({ Size = UDim2.new(1, -12, 0, 30), Position = UDim2.new(0, 6, 0, 98), Text = t(nameKey), FontFace = TITLE, TextColor3 = WHITE, Max = 24, ZIndex = 24, Parent = card })
-			make("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = title })
-			local sub = text({ Size = UDim2.new(1, -16, 0, 40), Position = UDim2.new(0, 8, 0, 128), Text = desc, FontFace = TITLE, TextColor3 = WHITE, TextWrapped = true, Max = 18, ZIndex = 24, Parent = card })
-			make("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = sub })
-			btn(if maxed then GREY else Color3.fromRGB(80, 210, 90), {
-				Size = UDim2.new(if maxed then 1 else 0.68, if maxed then -20 else -14, 0, 50), Position = UDim2.new(0, 10, 1, -60), ZIndex = 24, Max = 24,
-				Text = if maxed then t("upMax") else "$" .. Format.number(cost), Parent = card,
-			}, function()
-				if not maxed then
-					ActionEv:FireServer(action)
-				end
-			end)
-			if not maxed then
-				btn(Color3.fromRGB(255, 170, 40), { Size = UDim2.new(0.32, -12, 0, 50), Position = UDim2.new(0.68, 2, 1, -60), Text = t("upMaxBtn"), Max = 20, ZIndex = 24, Parent = card }, function()
-					ActionEv:FireServer("BuyMax", action)
-				end)
+	local frame, body = upgradesW.frame, upgradesW.body
+	local STONE = Color3.fromRGB(25, 21, 48)
+	local SURFACE = Color3.fromRGB(44, 37, 76)
+	local PALE = Color3.fromRGB(205, 196, 232)
+	local VIOLET = Color3.fromRGB(190, 149, 255)
+	local CASH = Color3.fromRGB(123, 245, 166)
+	local accents = { luck = CASH, bolt = Color3.fromRGB(118, 209, 255), dice2 = Color3.fromRGB(237, 153, 252),
+		build = Color3.fromRGB(255, 201, 88), coins = GOLD, pets = Color3.fromRGB(255, 144, 191) }
+	local views = {}
+	local currentGrid, currentGridLayout, balanceLabel
+	frame.BackgroundColor3 = Color3.fromRGB(49, 39, 85)
+	frame:FindFirstChildOfClass("UIStroke").Color = Color3.fromRGB(13, 9, 29)
+	body.BackgroundColor3 = STONE
+	body.ScrollBarImageColor3 = VIOLET
+	body.ScrollBarThickness = 4
+	make("Frame", { Size = UDim2.new(1, -24, 0, 3), Position = UDim2.fromOffset(12, 4), BorderSizePixel = 0,
+		BackgroundColor3 = WHITE, ZIndex = 22, Parent = frame }, { corner(3),
+		make("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(85, 66, 165), Color3.fromRGB(117, 230, 220)) }) })
+
+	local nav = make("Frame", { BackgroundTransparency = 1, ZIndex = 24, Parent = frame })
+	local tabs = {}
+	for i, data in { { "cash", "upCashMode", "coins", CASH }, { "rebirth", "upTabRebirth", "rebirth", VIOLET } } do
+		local tab = make("TextButton", { Size = UDim2.new(0.5, -4, 1, 0), Position = UDim2.new((i - 1) * 0.5, 8 * (i - 1), 0, 0),
+			AutoButtonColor = false, Text = "", BackgroundColor3 = SURFACE, ZIndex = 25, Parent = nav },
+			{ corner(13), stroke(INK, 2) })
+		hud.statBadge(data[3], { Size = UDim2.fromOffset(29, 29), AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 10, 0.5, 0), ZIndex = 26, Parent = tab })
+		local title = text({ Size = UDim2.new(1, -50, 1, 0), Position = UDim2.fromOffset(42, 0),
+			TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = WHITE, FontFace = TITLE, Max = 19, ZIndex = 26, Parent = tab })
+		tab.Activated:Connect(function()
+			if state and upgradesTab ~= data[1] then
+				upgradesTab = data[1]
+				body.CanvasPosition = Vector2.zero
+				renderers[upgradesW]()
 			end
-		end
-		local luckNow = 1 + state.luckLevel * Config.LuckPerLevel
-		upgrade(1, "upLuck", "luck", t("upLuckDesc", luckNow, luckNow + Config.LuckPerLevel), state.luckLevel >= Config.MaxLuckLevel, Config.LuckCost(state.luckLevel), "BuyLuck", Color3.fromRGB(110, 235, 120), Color3.fromRGB(30, 150, 70))
-		local speedNow = math.floor(Config.RollCooldown(state.rollSpeedLevel) * 100) / 100
-		local speedNext = math.floor(Config.RollCooldown(state.rollSpeedLevel + 1) * 100) / 100
-		upgrade(2, "upSpeed", "bolt", t("upSpeedDesc", speedNow, speedNext), state.rollSpeedLevel >= Config.MaxRollSpeedLevel, Config.RollSpeedCost(state.rollSpeedLevel), "BuySpeed", Color3.fromRGB(110, 200, 255), Color3.fromRGB(40, 90, 220))
-		upgrade(3, "upMulti", "dice2", t("upMultiDesc", 1 + state.multiRollLevel, 2 + state.multiRollLevel), state.multiRollLevel >= Config.MaxMultiRollLevel, Config.MultiRollCost(state.multiRollLevel), "BuyMulti", Color3.fromRGB(220, 140, 255), Color3.fromRGB(120, 50, 200))
-		local floors = state.floors or 1
-		upgrade(4, "upFloor", "build", t("upFloorDesc", floors, floors + 1), floors >= Config.MaxFloors, Config.FloorCost(floors + 1), "BuyFloor", Color3.fromRGB(255, 220, 100), Color3.fromRGB(230, 130, 30))
+		end)
+		tabs[data[1]] = { tab = tab, title = title, color = data[4], key = data[2] }
 	end
 
-	-- permanent upgrades bought with rebirth tokens
-	local function rebirthUpgrades(body)
-		local tokens = math.max(0, state.rebirthTokens or 0)
-		local info = make("Frame", { Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 1, BackgroundColor3 = Color3.fromRGB(120, 70, 220), ZIndex = 22, Parent = body }, { corner(12), stroke(INK, 3) })
-		hud.statBadge("rebirth", { Size = UDim2.fromOffset(34, 34), Position = UDim2.fromOffset(9, 5), ZIndex = 23, Parent = info })
-		local label = text({ Size = UDim2.new(1, -60, 1, 0), Position = UDim2.new(0, 52, 0, 0), Text = t("rebirthTokens", tokens), FontFace = TITLE, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, Max = 24, ZIndex = 23, Parent = info })
-		make("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = label })
-		local rows = math.ceil(#Config.RebirthUpgrades / 2)
-		local grid = make("Frame", { Size = UDim2.new(1, 0, 0, rows * 246), LayoutOrder = 2, BackgroundTransparency = 1, ZIndex = 21, Parent = body })
-		make("UIGridLayout", { CellSize = UDim2.new(0.5, -6, 0, 236), CellPadding = UDim2.new(0, 10, 0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-		local colors = {
-			pets = { Color3.fromRGB(255, 150, 220), Color3.fromRGB(190, 60, 160) },
-			luck = { Color3.fromRGB(110, 235, 120), Color3.fromRGB(30, 150, 70) },
-			cash = { Color3.fromRGB(255, 220, 100), Color3.fromRGB(230, 130, 30) },
-			speed = { Color3.fromRGB(110, 200, 255), Color3.fromRGB(40, 90, 220) },
-			multi = { Color3.fromRGB(220, 140, 255), Color3.fromRGB(120, 50, 200) },
-		}
-		for order, upgrade in Config.RebirthUpgrades do
-			local level = Config.RebirthUp(state, upgrade.id)
-			local maxed = level >= upgrade.max
-			local cost = Config.RebirthUpCost(level)
-			local c = colors[upgrade.id] or colors.luck
-			local card = make("Frame", { LayoutOrder = order, BackgroundColor3 = WHITE, ZIndex = 22, Parent = grid }, {
-				corner(14), stroke(INK, 3.5), make("UIGradient", { Color = ColorSequence.new(c[1], c[2]), Rotation = 90 }),
-			})
-			hud.statBadge(upgrade.icon, { Size = UDim2.fromOffset(70, 70), Position = UDim2.new(0.5, -35, 0, 12), ZIndex = 24, Parent = card })
-			local title = text({ Size = UDim2.new(1, -12, 0, 30), Position = UDim2.new(0, 6, 0, 94), Text = t("rup_" .. upgrade.id) .. "  " .. level .. "/" .. upgrade.max, FontFace = TITLE, TextColor3 = WHITE, Max = 22, ZIndex = 24, Parent = card })
-			make("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = title })
-			local function mult(l: number): string
-				return if upgrade.id == "multi" or upgrade.id == "pets" then "+" .. l else "x" .. math.floor((1 + upgrade.per * l) * 100 + 0.5) / 100
+	local function label(parent, value, color, size, pos, max, align)
+		return text({ Size = size, Position = pos, Text = value, FontFace = TITLE, TextColor3 = color, TextWrapped = true,
+			TextXAlignment = align or Enum.TextXAlignment.Center, Max = max, ZIndex = 24, Parent = parent })
+	end
+
+	-- Update price states in place. Cash drips do not reset scroll position or replace live buttons.
+	function hud.refreshUpgradeBalance()
+		if not state or not frame.Visible then
+			return
+		end
+		local funds = if upgradesTab == "cash" then state.cash or 0 else state.rebirthTokens or 0
+		if balanceLabel then
+			balanceLabel.Text = if upgradesTab == "cash" then t("upBalance", Format.number(funds)) else t("rebirthTokens", funds)
+		end
+		for _, v in views do
+			local status, fraction = hud.policy.upgradeAvailability(funds, v.cost, v.maxed)
+			v.fill.Size = UDim2.fromScale(fraction, 1)
+			v.status.Text = t(if status == "ready" then "upReady" elseif status == "locked" then "upLocked" else "upMax")
+			v.status.TextColor3 = if status == "ready" then CASH elseif status == "locked" then PALE else VIOLET
+			if status ~= v.lastStatus then
+				local enabled = status == "ready"
+				v.buy.BackgroundColor3 = if enabled then Color3.fromRGB(44, 154, 107) else Color3.fromRGB(75, 66, 108)
+				v.buy.Interactable = enabled
+				if v.max then
+					v.max.Interactable = enabled
+					v.max.BackgroundColor3 = if enabled then Color3.fromRGB(193, 122, 34) else Color3.fromRGB(75, 66, 108)
+				end
+				v.lastStatus = status
 			end
-			local now, after = mult(level), mult(level + 1)
-			local desc = text({ Size = UDim2.new(1, -16, 0, 40), Position = UDim2.new(0, 8, 0, 126), Text = if maxed then now else now .. "  →  " .. after, FontFace = TITLE, TextColor3 = WHITE, Max = 24, ZIndex = 24, Parent = card })
-			make("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = desc })
-			btn(if maxed then GREY elseif tokens >= cost then Color3.fromRGB(150, 90, 255) else Color3.fromRGB(110, 100, 140), {
-				Size = UDim2.new(1, -20, 0, 50), Position = UDim2.new(0, 10, 1, -60), ZIndex = 24, Max = 22,
-				Text = if maxed then t("upMax") else t("tokensCost", cost), Parent = card,
-			}, function()
-				if not maxed and tokens >= cost then
-					ActionEv:FireServer("BuyRebirthUp", upgrade.id)
+		end
+	end
+
+	local function buttonsHeight()
+		return hud.policy.tapSide(50, upgradesW.fit or 1)
+	end
+
+	local function layoutGrid()
+		if not currentGrid or not currentGrid.Parent then
+			return
+		end
+		local cols = hud.policy.upgradeColumns(body.AbsoluteSize.X)
+		local cardHeight = 141 + buttonsHeight()
+		local rows = math.max(1, math.ceil(#views / cols))
+		currentGrid.Size = UDim2.new(1, -4, 0, rows * cardHeight + (rows - 1) * 11)
+		currentGridLayout.FillDirectionMaxCells = cols
+		currentGridLayout.CellSize = UDim2.new(1 / cols, if cols == 1 then 0 else -6, 0, cardHeight)
+		for _, v in views do
+			v.buy.Size = UDim2.new(if v.max then 0.68 else 1, if v.max then -15 else -20, 0, buttonsHeight())
+			if v.max then
+				v.max.Size = UDim2.new(0.32, -11, 0, buttonsHeight())
+			end
+		end
+	end
+
+	function hud.layoutUpgrades()
+		local hit = buttonsHeight()
+		local top = math.max(62, hit + 14)
+		upgradesW.close.AnchorPoint = Vector2.new(1, 0)
+		upgradesW.close.Position = UDim2.new(1, -9, 0, 9)
+		upgradesW.close.Size = UDim2.fromOffset(hit, hit)
+		upgradesW.title.Position = UDim2.fromOffset(58, 9)
+		upgradesW.title.Size = UDim2.new(1, -hit - 70, 0, hit)
+		if upgradesW.titleIcon then
+			upgradesW.titleIcon.Visible = true
+			upgradesW.titleIcon.Position = UDim2.fromOffset(10, 13)
+			upgradesW.titleIcon.Size = UDim2.fromOffset(41, 41)
+			upgradesW.titleIcon.Rotation = 0
+		end
+		nav.Size = UDim2.new(1, -20, 0, hit)
+		nav.Position = UDim2.fromOffset(10, top)
+		body.Position = UDim2.fromOffset(0, top + hit + 9)
+		body.Size = UDim2.new(1, 0, 1, -top - hit - 15)
+		layoutGrid()
+	end
+	body:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutGrid)
+
+	local function card(order, title, icon, level, cap, now, nextValue, cost, action, arg)
+		local maxed = level >= cap
+		local accent = accents[icon] or VIOLET
+		local panel = make("Frame", { LayoutOrder = order, BackgroundColor3 = WHITE, ZIndex = 22, Parent = currentGrid }, {
+			corner(15), stroke(accent:Lerp(INK, 0.54), 2),
+			make("UIGradient", { Color = ColorSequence.new(SURFACE:Lerp(accent, 0.19), STONE), Rotation = 93 }),
+		})
+		make("Frame", { Size = UDim2.new(1, -26, 0, 2), Position = UDim2.fromOffset(13, 4), BackgroundColor3 = accent,
+			BackgroundTransparency = 0.31, BorderSizePixel = 0, ZIndex = 23, Parent = panel }, { corner(3) })
+		hud.statBadge(icon, { Size = UDim2.fromOffset(51, 51), Position = UDim2.fromOffset(10, 11), ZIndex = 24, Parent = panel })
+		label(panel, title, WHITE, UDim2.new(1, -80, 0, 30), UDim2.fromOffset(70, 12), 21, Enum.TextXAlignment.Left)
+		label(panel, t("upLevel", level) .. (if cap < math.huge then " / " .. cap else ""), PALE,
+			UDim2.new(1, -80, 0, 19), UDim2.fromOffset(70, 40), 14, Enum.TextXAlignment.Left)
+
+		local compare = make("Frame", { Size = UDim2.new(1, -20, 0, 39), Position = UDim2.fromOffset(10, 68), ZIndex = 23,
+			BackgroundColor3 = Color3.fromRGB(21, 17, 41), Parent = panel }, { corner(10) })
+		label(compare, now, if maxed then accent else PALE, UDim2.new(if maxed then 1 else 0.42, 0, 1, 0),
+			UDim2.fromScale(0, 0), 21)
+		if not maxed then
+			label(compare, "→", WHITE, UDim2.fromScale(0.16, 1), UDim2.fromScale(0.42, 0), 18)
+			label(compare, nextValue, accent, UDim2.fromScale(0.42, 1), UDim2.fromScale(0.58, 0), 21)
+		end
+		local statusText = label(panel, "", PALE, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 108), 13, Enum.TextXAlignment.Left)
+		local track = make("Frame", { Size = UDim2.new(1, -20, 0, 4), Position = UDim2.fromOffset(10, 128),
+			BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 23, Parent = panel }, { corner(3) })
+		local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = accent, BorderSizePixel = 0,
+			ZIndex = 24, Parent = track }, { corner(3) })
+
+		local isCash = action ~= "BuyRebirthUp"
+		local function canBuy()
+			local funds = if isCash then state and state.cash else state and state.rebirthTokens
+			return hud.policy.upgradeAvailability(funds or 0, cost, maxed) == "ready"
+		end
+		local buy = btn(GREY, { Position = UDim2.new(0, 10, 1, -5), AnchorPoint = Vector2.new(0, 1),
+			Text = if maxed then t("upMax") elseif isCash then "$" .. Format.number(cost) else t("tokensCost", cost),
+			ZIndex = 24, Max = 20, Parent = panel }, function()
+			if canBuy() then
+				ActionEv:FireServer(action, arg)
+			end
+		end)
+		local maxButton
+		if isCash and not maxed then
+			maxButton = btn(GREY, { Position = UDim2.new(0.68, 0, 1, -5), AnchorPoint = Vector2.new(0, 1),
+				Text = t("upMaxBtn"), ZIndex = 24, Max = 18, Parent = panel }, function()
+				if canBuy() then
+					ActionEv:FireServer("BuyMax", action)
 				end
 			end)
+		end
+		table.insert(views, { buy = buy, max = maxButton, status = statusText, fill = fill, cost = cost, maxed = maxed })
+	end
+
+	local function cashCards()
+		local luck, speed, multi, floors = state.luckLevel, state.rollSpeedLevel, state.multiRollLevel, state.floors or 1
+		local function x(l)
+			return "×" .. tostring(1 + l * Config.LuckPerLevel)
+		end
+		local function seconds(l)
+			return tostring(math.floor(Config.RollCooldown(l) * 100 + 0.5) / 100) .. t("upSeconds")
+		end
+		card(1, t("upLuck"), "luck", luck, Config.MaxLuckLevel, x(luck), x(luck + 1), Config.LuckCost(luck), "BuyLuck")
+		card(2, t("upSpeed"), "bolt", speed, Config.MaxRollSpeedLevel, seconds(speed), seconds(speed + 1), Config.RollSpeedCost(speed), "BuySpeed")
+		card(3, t("upMulti"), "dice2", multi, Config.MaxMultiRollLevel, "×" .. (1 + multi), "×" .. (2 + multi), Config.MultiRollCost(multi), "BuyMulti")
+		card(4, t("upFloor"), "build", floors, Config.MaxFloors, tostring(floors), tostring(floors + 1), Config.FloorCost(floors + 1), "BuyFloor")
+	end
+
+	local function rebirthCards()
+		for order, upgrade in Config.RebirthUpgrades do
+			local level = Config.RebirthUp(state, upgrade.id)
+			local function val(l)
+				return if upgrade.id == "multi" or upgrade.id == "pets" then "+" .. l
+					else "×" .. tostring(math.floor((1 + upgrade.per * l) * 100 + 0.5) / 100)
+			end
+			card(order, t("rup_" .. upgrade.id), upgrade.icon, level, upgrade.max, val(level), val(level + 1),
+				Config.RebirthUpCost(level), "BuyRebirthUp", upgrade.id)
 		end
 	end
 
 	renderers[upgradesW] = function()
-		local body = upgradesW.body
 		clear(body)
-		body.BackgroundColor3 = Color3.fromRGB(46, 40, 78)
-		local tabs = make("Frame", { Size = UDim2.new(1, 0, 0, 50), LayoutOrder = 0, BackgroundTransparency = 1, ZIndex = 21, Parent = body })
-		for i, tab in { { id = "cash", key = "upTabCash", color = Color3.fromRGB(80, 210, 90) }, { id = "rebirth", key = "upTabRebirth", color = Color3.fromRGB(150, 90, 255) } } do
-			local b = btn(if upgradesTab == tab.id then tab.color else Color3.fromRGB(100, 104, 130), {
-				Size = UDim2.new(0.5, -5, 1, 0), Position = UDim2.new((i - 1) * 0.5, if i == 2 then 5 else 0, 0, 0), Text = t(tab.key), Max = 20, ZIndex = 22, Parent = tabs,
-			}, function()
-				upgradesTab = tab.id
-				renderers[upgradesW]()
-			end)
-			if tab.id == "rebirth" and (state.rebirthTokens or 0) > 0 then
-				badge(b).Visible = true
-			end
+		table.clear(views)
+		for id, v in tabs do
+			local active = upgradesTab == id
+			v.tab.BackgroundColor3 = if active then v.color:Lerp(INK, 0.71) else SURFACE
+			v.tab:FindFirstChildOfClass("UIStroke").Color = if active then v.color else INK
+			v.title.TextColor3 = if active then v.color else PALE
+			v.title.Text = t(v.key)
 		end
-		if upgradesTab == "rebirth" then
-			rebirthUpgrades(body)
+		local holding = make("Frame", { Size = UDim2.new(1, -4, 0, 42), LayoutOrder = 0, BackgroundColor3 = SURFACE,
+			ZIndex = 22, Parent = body }, { corner(11), stroke(INK, 2) })
+		hud.statBadge(if upgradesTab == "cash" then "coins" else "rebirth", { Size = UDim2.fromOffset(29, 29),
+			Position = UDim2.fromOffset(7, 6), ZIndex = 23, Parent = holding })
+		balanceLabel = label(holding, "", WHITE, UDim2.new(1, -52, 1, 0), UDim2.fromOffset(44, 0), 18, Enum.TextXAlignment.Left)
+		currentGrid = make("Frame", { Size = UDim2.new(1, -4, 0, 0), LayoutOrder = 1,
+			BackgroundTransparency = 1, ZIndex = 21, Parent = body })
+		currentGridLayout = make("UIGridLayout", { CellPadding = UDim2.fromOffset(10, 11),
+			SortOrder = Enum.SortOrder.LayoutOrder, Parent = currentGrid })
+		if upgradesTab == "cash" then
+			cashCards()
 		else
-			cashUpgrades(body)
+			rebirthCards()
 		end
+		hud.layoutUpgrades()
+		hud.refreshUpgradeBalance()
 	end
 end
 
@@ -8523,6 +8668,7 @@ render = function(force: boolean?)
 	if not state then
 		return
 	end
+	hud.refreshUpgradeBalance()
 	incomeValue.Text = "+" .. Format.number(state.income)
 	luckValue.Text = "x" .. (if state.luck >= 10000 then Format.number(state.luck) else tostring(math.floor(state.luck * 100 + 0.5) / 100))
 	rollsValue.Text = Format.number(state.totalRolls)
@@ -10370,6 +10516,7 @@ do
 			end
 			w.scale.Scale = w.fit
 		end
+		hud.layoutUpgrades()
 		for _, frame in { hud.header, hud.corner, hud.left, hud.right, telescope, luckyBar, tutorialCard, settingsButton, adminButton, hud.buildPanel, hud.buildBottom } do
 			local scale = scaleOf(frame)
 			if scale then

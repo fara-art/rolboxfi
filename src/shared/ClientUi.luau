@@ -109,6 +109,24 @@ function ClientUi.starfallPosition(progress: number): (number, number, number)
 	return x, y, 0.055 + 0.945 * t^3
 end
 
+-- Use on-screen width, not design units, so a scaled phone still gets a single column.
+function ClientUi.upgradeColumns(width: number): number
+	return if width >= 480 then 2 else 1
+end
+
+function ClientUi.upgradeAvailability(balance: number, cost: number, maxed: boolean): (string, number)
+	if maxed then
+		return "max", 1
+	end
+	return if balance >= cost then "ready" else "locked", math.clamp(balance / math.max(1, cost), 0, 1)
+end
+
+function ClientUi.upgradeAsset(value): string?
+	local str = tostring(value or "")
+	local id = str:match("^rbxassetid://(%d+)$") or str:match("^(%d+)$")
+	return if id and tonumber(id) > 0 then "rbxassetid://" .. id else nil
+end
+
 function ClientUi.crateGrid(width: number, count: number): (number, number)
 	local columns = math.clamp(math.floor((width + 8) / 88), 1, math.min(5, math.max(1, count)))
 	return columns, math.min(126, math.max(1, math.floor((width - (columns - 1) * 8) / columns)))

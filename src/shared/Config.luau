@@ -481,6 +481,12 @@ Config.UiIcons = {
 	pass_cash2x = "125093220405508", -- pass_cash2x.png
 	pass_luckyhunter = "98097466780495", -- pass_luckyhunter.png
 }
+-- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the built-in badges.
+-- Names are identical to the separate PNG filenames.
+Config.UpgradeIconAssets = {
+	luck = "", bolt = "", dice2 = "", build = "",
+	income = "", rebirth = "", upgrades = "", pets = "", coins = "",
+}
 Config.UiIconFallback = {
 	pets = "luck", expedition = "rolls", union = "rewards", fusion = "forge", coins_small = "coins", coins_big = "coins", boost_luck = "luck", boost_speed = "bolt",
 	pass_extraroll = "dice2", pass_fastrolls = "bolt", pass_vip = "crown", pass_luck2x = "luck", pass_cash2x = "coins", pass_luckyhunter = "target",
