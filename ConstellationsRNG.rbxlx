@@ -770,7 +770,7 @@ Config.UiIcons = {
 	pass_cash2x = "125093220405508", -- pass_cash2x.png
 	pass_luckyhunter = "98097466780495", -- pass_luckyhunter.png
 }
--- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the built-in badges.
+-- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the existing game icons above.
 -- Names are identical to the separate PNG filenames.
 Config.UpgradeIconAssets = {
 	luck = "", bolt = "", dice2 = "", build = "",
@@ -6324,9 +6324,13 @@ do
 			props.BackgroundTransparency = 1
 			return make("ImageLabel", props, { make("UIAspectRatioConstraint", { AspectRatio = 1 }) })
 		end
+		local native = uiIcon(key, props)
+		if native then
+			return native
+		end
 		local colors = palette[key]
 		if not colors then
-			return uiIcon(key, props)
+			return nil
 		end
 		local z = props.ZIndex or 1
 		props.BackgroundColor3 = Color3.fromRGB(31, 33, 65)

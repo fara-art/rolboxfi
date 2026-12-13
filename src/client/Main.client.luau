@@ -302,9 +302,13 @@ do
 			props.BackgroundTransparency = 1
 			return make("ImageLabel", props, { make("UIAspectRatioConstraint", { AspectRatio = 1 }) })
 		end
+		local native = uiIcon(key, props)
+		if native then
+			return native
+		end
 		local colors = palette[key]
 		if not colors then
-			return uiIcon(key, props)
+			return nil
 		end
 		local z = props.ZIndex or 1
 		props.BackgroundColor3 = Color3.fromRGB(31, 33, 65)

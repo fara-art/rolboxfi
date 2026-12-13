@@ -481,7 +481,7 @@ Config.UiIcons = {
 	pass_cash2x = "125093220405508", -- pass_cash2x.png
 	pass_luckyhunter = "98097466780495", -- pass_luckyhunter.png
 }
--- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the built-in badges.
+-- Paste your uploaded StarRNG-Icons PNG IDs here; blank uses the existing game icons above.
 -- Names are identical to the separate PNG filenames.
 Config.UpgradeIconAssets = {
 	luck = "", bolt = "", dice2 = "", build = "",
