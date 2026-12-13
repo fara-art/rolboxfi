@@ -52,6 +52,19 @@ for _, season in { false, 1, 2, 3 } do
         check(math.abs(total - 1) < 1e-10, "odds do not sum to one")
     end
 end
+check(Config.LuckPerLevel == 0.75, "luck per level boosted")
+check(Config.LuckyRoll.mult == 3 and Config.LuckyEvery({}) == 25, "boosted lucky charge")
+check(Config.LuckyEvery({ LuckyHunter = true }) == 12, "paid pass retains faster charge")
+local left, fill = Config.LuckyCharge(49, {})
+check(left == 1 and fill == 24/25, "old saved charge must not display negative remaining rolls")
+left, fill = Config.LuckyCharge(11, { LuckyHunter = true })
+check(left == 1 and fill == 11/12, "pass HUD uses server cadence")
+local charge, boost = Config.AdvanceLuckyRoll(49, {})
+check(charge == 0 and boost == 3, "old saved progress applies one boost")
+charge, boost = Config.AdvanceLuckyRoll(charge, {})
+check(charge == 1 and boost == 1, "no duplicated boost")
+charge, boost = Config.AdvanceLuckyRoll(11, { LuckyHunter = true })
+check(charge == 0 and boost == 3, "Hunter boosts at the HUD threshold")
 local prev = 0
 for _, milestone in Config.RollMilestones do
     check(milestone.rolls > prev, "non-increasing milestones")

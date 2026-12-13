@@ -83,17 +83,30 @@ function ClientUi.milestoneSummary(milestones, claims, rolls: number): (number, 
 	return ready, nil, 1
 end
 
-function ClientUi.revealStyle(ultra: boolean, global: boolean, phone: boolean, reduced: boolean)
-	if reduced then
-		return { intro = 0, hold = 3.2, particles = 0, rings = 0 }
-	end
-	local particles = if global then 24 elseif ultra then 16 else 8
+-- Bounded timings and budgets for one continuous approach and one impact.
+function ClientUi.starfallStyle(tier: string, phone: boolean, reduced: boolean, cooldown: number)
+	local height = if tier == "global" then 4 elseif tier == "ultra" then 3 elseif tier == "rare" then 2 else 1
+	local quick = height == 1
+	local flight = if quick then math.clamp(cooldown * 0.46, 0.19, 0.48) else 0.34 + 0.24 * height
+	local hold = if quick then math.clamp(cooldown - flight, 0.23, 0.56) else 0.98 + 0.36 * height
 	return {
-		intro = if global then 0.62 elseif ultra then 0.46 else 0.2,
-		hold = if global then 3.9 elseif ultra then 3.2 else 2.4,
-		particles = if phone then math.floor(particles * 0.5) else particles,
-		rings = if global then 3 elseif ultra then 2 else 1,
+		flight = if reduced then 0 else flight,
+		hold = hold,
+		sparks = if reduced then 0 elseif phone then 7 + height * 3 else 14 + height * 5,
+		trails = if reduced then 0 elseif phone then 6 + height else 9 + height * 2,
+		rings = if reduced then 0 elseif quick then 1 else height,
+		stars = if reduced then 0 elseif phone then 14 + height * 2 else 27 + height * 3,
 	}
+end
+
+function ClientUi.starfallPosition(progress: number): (number, number, number)
+	local t = math.clamp(progress, 0, 1)
+	local p = t ^ 1.65 -- perspective acceleration
+	local a = 1 - p
+	-- Bezier, in screen coordinates. Sizing stays based on the viewport's short side.
+	local x = a^3 * 0.93 + 3*a^2*p * 0.72 + 3*a*p^2 * 0.68 + p^3 * 0.5
+	local y = a^3 * -0.07 + 3*a^2*p * 0.10 + 3*a*p^2 * 0.24 + p^3 * 0.57
+	return x, y, 0.055 + 0.945 * t^3
 end
 
 function ClientUi.crateGrid(width: number, count: number): (number, number)

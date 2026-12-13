@@ -60,7 +60,7 @@ Config.WalkSpeed = 16
 Config.SprintSpeed = 30
 
 -- Luck
-Config.LuckPerLevel = 0.5
+Config.LuckPerLevel = 0.75
 Config.MaxLuckLevel = math.huge -- no limit
 function Config.LuckCost(level: number): number
 	return math.floor(100 * 1.4 ^ level) -- cheaper: luck is the main way to progress
@@ -211,8 +211,8 @@ function Config.DailyCash(base: number, income: number): number
 	return math.max(base, math.floor(income * 120))
 end
 
--- every N rolls the next roll gets x2 luck (progress bar under the header)
-Config.LuckyRoll = { every = 50, mult = 2 }
+-- Every Nth star rolls with boosted luck. Both HUD and server use LuckyEvery.
+Config.LuckyRoll = { every = 25, hunterEvery = 12, mult = 3 }
 
 -- Admin panel: the game owner (if the game belongs to a user), these user IDs, and anyone in Studio tests
 Config.AdminUserIds = {}
@@ -288,7 +288,22 @@ function Config.RollsPerClick(data, passes): number
 end
 
 function Config.LuckyEvery(passes): number
-	return if passes and passes.LuckyHunter then 25 else Config.LuckyRoll.every
+	return if passes and passes.LuckyHunter then Config.LuckyRoll.hunterEvery else Config.LuckyRoll.every
+end
+
+function Config.AdvanceLuckyRoll(progress: number, passes): (number, number)
+	local nextProgress = progress + 1
+	if nextProgress >= Config.LuckyEvery(passes) then
+		return 0, Config.LuckyRoll.mult
+	end
+	return nextProgress, 1
+end
+
+-- A save from an older cadence keeps its pending boost for the very next roll.
+function Config.LuckyCharge(progress: number, passes): (number, number)
+	local cadence = Config.LuckyEvery(passes)
+	local capped = math.clamp(progress, 0, cadence - 1)
+	return cadence - capped, capped / cadence
 end
 
 -- Game pass IDs. 0 = not created yet

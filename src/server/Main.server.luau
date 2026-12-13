@@ -34,7 +34,7 @@ local StateEv = remote("RemoteEvent", "State")
 local AnnounceEv = remote("RemoteEvent", "Announce") -- (langKey, args, color)
 local PickerEv = remote("RemoteEvent", "OpenPicker") -- (cellKey)
 local OpenWindowEv = remote("RemoteEvent", "OpenWindow") -- (name)
-local GlobalRareEv = remote("RemoteEvent", "GlobalRare") -- (playerName, itemKey, chance)
+local GlobalRareEv = remote("RemoteEvent", "GlobalRare") -- (playerName, itemKey, chance, originUserId?)
 local CrateEv = remote("RemoteEvent", "CrateResult") -- ({ itemKey })
 local TradeEv = remote("RemoteEvent", "Trade") -- (kind, info)
 local RareChatEv = remote("RemoteEvent", "RareChat") -- (playerName, itemKey, chance, sameServer)
@@ -366,9 +366,8 @@ local function announceIfRare(player: Player, key: string)
 		shareRareFind(player, key)
 	end
 	if chance >= Config.GlobalRareChance then
-		-- whole server sees a cinematic + a pillar of light over the lucky player
-		GlobalRareEv:FireAllClients(player.DisplayName, key, chance)
-		World.lightPillar(player, Items.parse(key).color)
+		-- Viewers get the event; the finder already gets the authoritative RollFn result.
+		GlobalRareEv:FireAllClients(player.DisplayName, key, chance, player.UserId)
 	elseif chance >= Config.AnnounceChance then
 		announceAll("annRolled", { player.DisplayName, { item = key }, Format.number(chance), chance }, Items.parse(key).color)
 	end
@@ -536,15 +535,13 @@ RollFn.OnServerInvoke = function(player)
 	local luck = getLuck(player, data)
 	local results = {}
 	for i = 1, Config.RollsPerClick(data, session.passes) do
-		-- lucky roll: every N rolls one gets boosted luck
-		data.luckyProgress += 1
-		local rollLuck = luck
-		if data.luckyProgress >= Config.LuckyEvery(session.passes) then
-			data.luckyProgress = 0
-			rollLuck *= Config.LuckyRoll.mult
-			toast(player, "luckyNow", { Config.LuckyRoll.mult }, Color3.fromRGB(60, 200, 120))
+		-- Shared cadence is also used by the progress widget.
+		local progress, mult = Config.AdvanceLuckyRoll(data.luckyProgress, session.passes)
+		data.luckyProgress = progress
+		if mult > 1 then
+			toast(player, "luckyNow", { mult }, Color3.fromRGB(60, 200, 120))
 		end
-		local key = rollItem(rollLuck)
+		local key = rollItem(luck * mult)
 		results[i] = key
 		addToInventory(player, data, key, 1)
 		announceIfRare(player, key)
@@ -1092,7 +1089,6 @@ end
 function actions.AdminGlobalTest(player, data, itemKey)
 	local key = if Items.parse(itemKey) then itemKey else "infinity|celestial"
 	GlobalRareEv:FireAllClients(player.DisplayName, key, Items.chance(key))
-	World.lightPillar(player, Items.parse(key).color)
 end
 
 function actions.Elevator(player, data, plotIndex, floor)
