@@ -1934,7 +1934,7 @@ do
 		local glow = if mutation.id ~= "normal" then mutation.color else star.color
 		local light = glow:Lerp(Color3.fromRGB(191, 226, 255), 0.48)
 		local root = make("TextButton", { Name = "Starfall", Size = point(1, 1), BackgroundColor3 = Color3.fromRGB(4, 6, 21),
-			BorderSizePixel = 0, Text = "", AutoButtonColor = false, ZIndex = 200, Parent = revealGui })
+			BorderSizePixel = 0, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 200, Parent = revealGui })
 		local viewport = if workspace.CurrentCamera then workspace.CurrentCamera.ViewportSize else Vector2.new(960, 540)
 		local short = math.max(1, math.min(viewport.X, viewport.Y))
 		local function effect(parent, x, y, w, h, color, z, angle)
@@ -1943,7 +1943,7 @@ do
 				{ make("UICorner", { CornerRadius = UDim.new(0.5, 0) }) })
 		end
 
-		local sky = make("Frame", { Size = point(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 201, Parent = root },
+		local sky = make("Frame", { Name = "StarfallSky", Visible = style.blackout == 0, Size = point(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 201, Parent = root },
 			{ make("UIGradient", { Rotation = 122, Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, Color3.fromRGB(3, 5, 19)),
 				ColorSequenceKeypoint.new(0.55, Color3.fromRGB(17, 18, 53)),
@@ -1961,6 +1961,11 @@ do
 		local orbit = effect(horizon, 0.5, 0.62, short * 2.2, short * 0.24, light, 204, -8)
 		orbit.BackgroundTransparency = 1
 		stroke(shade(light, 0.55), 1.1).Parent = orbit
+
+		local blackout = if style.blackout > 0 then make("Frame", {
+			Name = "IntroBlackout", Size = point(1, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, ZIndex = 219, Parent = root,
+		}) else nil
 
 		local flightLayer = make("Frame", { Size = point(1, 1), BackgroundTransparency = 1, ZIndex = 210, Parent = root })
 		local impactLayer = make("Frame", { Size = point(1, 1), BackgroundTransparency = 1, ZIndex = 215, Parent = root })
@@ -2016,6 +2021,27 @@ do
 		end
 
 		task.spawn(function()
+			if blackout then
+				local began = os.clock()
+				while not skip and not hud.reduceMotion() and os.clock() - began < style.blackout do
+					-- The first 0.30 s fades the real screen; the rest stays completely black.
+					local fade = math.clamp((os.clock() - began) / 0.30, 0, 1)
+					blackout.BackgroundTransparency = (1 - fade)^2
+					RunService.RenderStepped:Wait()
+				end
+				sky.Visible = true
+				if not skip and not hud.reduceMotion() then
+					blackout.BackgroundTransparency = 0
+					tween(blackout, 0.16, { BackgroundTransparency = 1 })
+					task.delay(0.18, function()
+						if blackout.Parent then
+							blackout:Destroy()
+						end
+					end)
+				else
+					blackout:Destroy()
+				end
+			end
 			if style.flight > 0 then
 				local start = os.clock()
 				local travel = 0
@@ -2088,8 +2114,17 @@ do
 				end
 				if tier ~= "common" then
 					playSfx(if Config.Sounds.GlobalRare ~= "" then Config.Sounds.GlobalRare else Config.Sounds.Rebirth, 0.65)
-					task.wait(0.13)
 				end
+				-- One pearl-white blink on the impact, with a low peak opacity and no strobe.
+				local blink = make("Frame", { Name = "ImpactBlink", Size = point(1, 1),
+					BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0,
+					Active = false, ZIndex = 218, Parent = impactLayer })
+				local began = os.clock()
+				while not skip and not hud.reduceMotion() and os.clock() - began < style.pulse do
+					blink.BackgroundTransparency = 1 - hud.policy.starfallPulse(os.clock() - began, style.pulse)
+					RunService.RenderStepped:Wait()
+				end
+				blink:Destroy()
 			end
 			local function line(y, h, value, color, max)
 				text({ Size = point(1, h), Position = point(0, y), Text = value, FontFace = TITLE,

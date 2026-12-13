@@ -12,6 +12,7 @@ local ClientUi = (function()
 ''' + ui + '''
 end)()
 local deferred = {}
+local blackout, blink, blackFrames, blinkFrames = nil, nil, 0, 0
 local now = 0
 local os = { clock = function() return now end }
 local task = {
@@ -44,13 +45,22 @@ local function make(class, props, children)
     props.Activated = { Connect = function(_, f) props.tap = f end }
     if props.Name == "Starfall" then overlay = props end
     if props.Name == "StarfallCinematic" then guiParent = props end
+    if props.Name == "IntroBlackout" then blackout = props end
+    if props.Name == "ImpactBlink" then blink = props end
     return props
 end
 local TweenInfo = { new = record }
 local TweenService = { Create = function(_, element, info, properties)
     return { Play = function() lastTween += 1 end }
 end }
-local RunService = { RenderStepped = { Wait = function() frames += 1 now += 1/60 assert(shown == 0) end } }
+local RunService = { RenderStepped = { Wait = function() frames += 1
+    now += 1/60
+    assert(shown == 0)
+    if blackout and blackout.BackgroundTransparency == 0 and not blink then blackFrames += 1 end
+    if blink and not blink.destroyed and blink.BackgroundTransparency < 1 then
+        assert(blink.BackgroundTransparency >= 0.80)
+        blinkFrames += 1
+    end end } }
 local workspace = { CurrentCamera = { ViewportSize = Vector2.new(960, 540) } }
 local function stroke() return {} end
 local function shade() return color end
@@ -81,7 +91,9 @@ assert(not hud.revealActive and #deferred == 0)
 hud.starfall("actualServerResult", 10000000, "rare", nil, 3, 1)
 assert(hud.revealActive and overlay.Size[1] == 1 and overlay.Size[2] == 1 and shown == 0)
 run()
-assert(shown == 1 and usedKey == "actualServerResult" and frames > 20 and lastTween > 10)
+assert(shown == 1 and usedKey == "actualServerResult" and frames > 140 and lastTween > 10)
+assert(blackFrames >= 65 and blinkFrames >= 15)
+run() -- destroy the faded blackout layer
 local first = overlay
 run()
 assert(first.destroyed and not hud.revealActive)
@@ -104,7 +116,7 @@ assert(hud.pendingReveal.key == "queue" and not hud.revealActive)
 hud.crateActive = false
 hud.resumeReveal()
 assert(hud.revealActive and hud.pendingReveal == nil)
-print("Starfall integration: fullscreen, deferred real result, impact, cleanup, duplicate suppression, reduced motion, skip, crate queue")
+print("Starfall integration: fullscreen, sustained blackout, bounded blink, deferred real result, cleanup, reduced motion and skip")
 '''
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "starfall.luau"

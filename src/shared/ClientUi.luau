@@ -90,6 +90,8 @@ function ClientUi.starfallStyle(tier: string, phone: boolean, reduced: boolean, 
 	local flight = if quick then math.clamp(cooldown * 0.46, 0.19, 0.48) else 0.34 + 0.24 * height
 	local hold = if quick then math.clamp(cooldown - flight, 0.23, 0.56) else 0.98 + 0.36 * height
 	return {
+		blackout = if reduced then 0 else 1.5,
+		pulse = if reduced then 0 else 0.30,
 		flight = if reduced then 0 else flight,
 		hold = hold,
 		sparks = if reduced then 0 elseif phone then 7 + height * 3 else 14 + height * 5,
@@ -97,6 +99,14 @@ function ClientUi.starfallStyle(tier: string, phone: boolean, reduced: boolean, 
 		rings = if reduced then 0 elseif quick then 1 else height,
 		stars = if reduced then 0 elseif phone then 14 + height * 2 else 27 + height * 3,
 	}
+end
+
+-- One low-opacity rise and fall, never a repeated flash.
+function ClientUi.starfallPulse(elapsed: number, duration: number): number
+	if duration <= 0 or elapsed <= 0 or elapsed >= duration then
+		return 0
+	end
+	return 0.18 * math.sin(math.pi * elapsed / duration)^2
 end
 
 function ClientUi.starfallPosition(progress: number): (number, number, number)
